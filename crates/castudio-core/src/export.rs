@@ -162,8 +162,9 @@ pub fn export_project_json(project_id: &str) -> Result<PathBuf, StudioError> {
     let filename = format!("project_{}_{}.json", sanitize_filename(&proj.title), proj.id);
     let out_path = paths::export_dir().join(&filename);
 
+    let serialized = serde_json::to_string_pretty(&backup).map_err(|e| StudioError::Export(e.to_string()))?;
     let mut file = File::create(&out_path)?;
-    file.write_all(serde_json::to_string_pretty(&backup).unwrap().as_bytes())?;
+    file.write_all(serialized.as_bytes())?;
 
     Ok(out_path)
 }
