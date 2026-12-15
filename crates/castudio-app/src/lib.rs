@@ -76,10 +76,31 @@ pub fn run() {
             commands::cmd_save_publishing_channel,
             commands::cmd_list_publishing_channels,
             commands::cmd_test_channel_connection,
+            // Shorts Studio
+            commands::cmd_shorts_call,
+            commands::cmd_shorts_settings_get,
+            commands::cmd_shorts_settings_save,
+            commands::cmd_agent_settings_get,
+            commands::cmd_agent_settings_save,
+            commands::cmd_agent_models,
+            commands::cmd_shorts_chat,
+            commands::cmd_shorts_chat_transcript,
+            commands::cmd_shorts_connect_info,
+            commands::cmd_shorts_export_file,
+            commands::cmd_shorts_read_text,
+            commands::cmd_shorts_reveal,
         ])
-        .setup(|_app| {
-            // Start Tokio cron worker and local Axum inbound listener on 127.0.0.1:20130
-            castudio_core::automation::init_automation_subsystem();
+        .setup(|app| {
+            // let the Shorts page show its videos and covers (asset protocol), only from the Shorts folder
+            {
+                use tauri::Manager;
+                let _ = app.asset_protocol_scope().allow_directory(castudio_core::shorts::shorts_root(), true);
+            }
+            // Start Tokio cron worker and local Axum inbound listener on 127.0.0.1:20130.
+            // setup() runs outside any Tokio runtime, so enter Tauri's: without it both were skipped.
+            tauri::async_runtime::block_on(async {
+                castudio_core::automation::init_automation_subsystem();
+            });
             Ok(())
         })
         .run(tauri::generate_context!())

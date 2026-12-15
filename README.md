@@ -20,6 +20,10 @@
   - Generator Carousel multi-slide 4:5 (1080x1350) dengan preview visual dan ekspor PNG 1-klik.
   - Generator naskah Reels/Shorts/TikTok format vertikal 9:16.
   - Caption cleaner otomatis & hashtag cluster.
+- **Shorts Studio** (`/shorts`, lihat [docs/SHORTS.md](docs/SHORTS.md)):
+  - Video short 9:16 gaya Papercraft, Pixelcore, dan Stickman/Isometric: naskah → gambar → VO (ElevenLabs/clone, Edge, Kokoro, rekaman sendiri) → caption, end card, mix -14 LUFS, QA.
+  - Paket publikasi: judul, caption, hashtag, tag, dan cover, lalu push ke YouTube/TikTok/IG/X via n8n.
+  - Bisa dikendalikan Claude Code / Hermes lewat MCP (`castudio-mcp`), HTTP API lokal, dan chat AI di dalam aplikasi (mis. OpenCode Go).
 - **E-Book Studio**:
   - Penyusun bab, outline architect, dan compiler buku digital.
   - Ekspor instan ke format EPUB, HTML, dan Markdown.

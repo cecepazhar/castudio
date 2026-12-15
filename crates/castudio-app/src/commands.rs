@@ -361,3 +361,110 @@ pub fn cmd_test_channel_connection(
 }
 
 
+
+// ---------- Shorts Studio ----------
+// Every Shorts operation goes through the same tool layer the MCP server and HTTP API use.
+
+#[tauri::command]
+pub async fn cmd_shorts_call(tool: String, args: serde_json::Value) -> Result<serde_json::Value, StudioError> {
+    tokio::task::spawn_blocking(move || castudio_core::shorts::api::call(&tool, args))
+        .await
+        .map_err(|e| StudioError::Media(e.to_string()))?
+}
+
+#[tauri::command]
+pub fn cmd_shorts_settings_get() -> Result<castudio_core::shorts::ShortsSettings, StudioError> {
+    castudio_core::shorts::get_settings(true)
+}
+
+#[tauri::command]
+pub fn cmd_shorts_settings_save(settings: castudio_core::shorts::ShortsSettings) -> Result<(), StudioError> {
+    castudio_core::shorts::save_settings(&settings)
+}
+
+#[tauri::command]
+pub fn cmd_agent_settings_get() -> Result<castudio_core::shorts::chat::AgentSettings, StudioError> {
+    castudio_core::shorts::chat::get_agent_settings(true)
+}
+
+#[tauri::command]
+pub fn cmd_agent_settings_save(settings: castudio_core::shorts::chat::AgentSettings) -> Result<(), StudioError> {
+    castudio_core::shorts::chat::save_agent_settings(&settings)
+}
+
+#[tauri::command]
+pub async fn cmd_agent_models() -> Result<Vec<String>, StudioError> {
+    tokio::task::spawn_blocking(castudio_core::shorts::chat::list_models)
+        .await
+        .map_err(|e| StudioError::Ai(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn cmd_shorts_chat(
+    session_id: Option<String>,
+    episode_id: Option<String>,
+    message: String,
+) -> Result<castudio_core::shorts::chat::ChatReply, StudioError> {
+    tokio::task::spawn_blocking(move || castudio_core::shorts::chat::send(session_id.as_deref(), episode_id.as_deref(), &message))
+        .await
+        .map_err(|e| StudioError::Ai(e.to_string()))?
+}
+
+#[tauri::command]
+pub fn cmd_shorts_chat_transcript(session_id: String) -> Result<Vec<serde_json::Value>, StudioError> {
+    castudio_core::shorts::chat::transcript(&session_id)
+}
+
+/// Connection details for agents: the MCP command line and the HTTP API token.
+#[tauri::command]
+pub fn cmd_shorts_connect_info() -> Result<serde_json::Value, StudioError> {
+    let exe = std::env::current_exe().ok();
+    let mcp = exe
+        .as_ref()
+        .and_then(|p| p.parent().map(|d| d.join(if cfg!(windows) { "castudio-mcp.exe" } else { "castudio-mcp" })))
+        .filter(|p| p.exists())
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_else(|| "castudio-mcp".into());
+    Ok(serde_json::json!({
+        "mcp_command": mcp,
+        "http_base": "http://127.0.0.1:20130/api/v1/shorts",
+        "http_token": castudio_core::automation::inbound_server::shorts_api_token()?,
+        "shorts_dir": castudio_core::shorts::shorts_root(),
+    }))
+}
+
+/// Copy a finished file (video, cover, publish.md) to where the user chose.
+#[tauri::command]
+pub fn cmd_shorts_export_file(src: String, dest: String) -> Result<(), StudioError> {
+    let root = castudio_core::shorts::shorts_root();
+    let src = std::path::PathBuf::from(src);
+    if !src.starts_with(&root) {
+        return Err(StudioError::Validation("only files inside the Shorts folder can be exported".into()));
+    }
+    std::fs::copy(&src, &dest)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn cmd_shorts_read_text(path: String) -> Result<String, StudioError> {
+    let root = castudio_core::shorts::shorts_root();
+    let p = std::path::PathBuf::from(path);
+    if !p.starts_with(&root) {
+        return Err(StudioError::Validation("outside the Shorts folder".into()));
+    }
+    Ok(std::fs::read_to_string(p)?)
+}
+
+/// Open a folder in the system file manager.
+#[tauri::command]
+pub fn cmd_shorts_reveal(path: String) -> Result<(), StudioError> {
+    let root = castudio_core::shorts::shorts_root();
+    let p = std::path::PathBuf::from(&path);
+    if !p.starts_with(&root) {
+        return Err(StudioError::Validation("outside the Shorts folder".into()));
+    }
+    let dir = if p.is_dir() { p } else { p.parent().map(|d| d.to_path_buf()).unwrap_or(root) };
+    let opener = if cfg!(target_os = "macos") { "open" } else if cfg!(windows) { "explorer" } else { "xdg-open" };
+    std::process::Command::new(opener).arg(dir).spawn()?;
+    Ok(())
+}
