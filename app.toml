@@ -55,6 +55,13 @@ icon = "instagram"
 description = "Generator Carousel & Reels Naskah Pendek"
 
 [[menus]]
+key = "shorts"
+label = "Shorts Studio"
+href = "/shorts"
+icon = "film"
+description = "Video Short 9:16: Papercraft, Pixelcore, Stickman, VO, Publikasi"
+
+[[menus]]
 key = "ebook"
 label = "E-Book Studio"
 href = "/ebook"

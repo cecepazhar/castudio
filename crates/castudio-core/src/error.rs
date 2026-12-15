@@ -21,6 +21,9 @@ pub enum StudioError {
     #[error("CAS-AUT-001: Automation dispatch error: {0}")]
     Dispatch(String),
 
+    #[error("CAS-MEDIA-001: Media pipeline error: {0}")]
+    Media(String),
+
     #[error("CAS-IO-001: IO error: {0}")]
     Io(#[from] std::io::Error),
 }
@@ -37,5 +40,11 @@ impl Serialize for StudioError {
         S: serde::Serializer,
     {
         serializer.serialize_str(&self.to_string())
+    }
+}
+
+impl From<serde_json::Error> for StudioError {
+    fn from(err: serde_json::Error) -> Self {
+        StudioError::Validation(format!("JSON: {err}"))
     }
 }

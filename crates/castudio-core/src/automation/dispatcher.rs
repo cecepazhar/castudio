@@ -18,6 +18,9 @@ pub struct N8nOutboundPayload {
     pub title: String,
     pub raw_content: String,
     pub media_urls: Vec<String>,
+    /// platform details for the n8n flow (tags, cover, privacy...), omitted when empty
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub extra: Option<serde_json::Value>,
     pub scheduled_at: i64,
     pub tracking_token: String,
     pub callback_url: String,
@@ -80,6 +83,7 @@ pub fn dispatch_to_platform(
         "n8n_webhook" => dispatch_n8n_webhook(
             &agent,
             endpoint_url,
+            &config,
             campaign_id,
             channel,
             title,
@@ -277,6 +281,7 @@ fn dispatch_telegram(
 fn dispatch_n8n_webhook(
     agent: &ureq::Agent,
     endpoint_url: &str,
+    config: &serde_json::Value,
     campaign_id: &str,
     channel: &str,
     title: &str,
@@ -295,7 +300,12 @@ fn dispatch_n8n_webhook(
         channel: channel.to_string(),
         title: title.to_string(),
         raw_content: content.to_string(),
-        media_urls: vec![],
+        // media the asset carries (Shorts Studio puts the video and cover here)
+        media_urls: config
+            .get("media_urls")
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+            .unwrap_or_default(),
+        extra: config.get("extra").cloned(),
         scheduled_at,
         tracking_token: tracking_token.to_string(),
         callback_url: "http://127.0.0.1:20130/api/v1/webhook/n8n-status".to_string(),
@@ -392,6 +402,7 @@ mod tests {
             title: "Test Thread".to_string(),
             raw_content: "1/5 Hello world".to_string(),
             media_urls: vec!["https://img.jpg".to_string()],
+            extra: None,
             scheduled_at: 1728412800,
             tracking_token: "trk_abc".to_string(),
             callback_url: "http://127.0.0.1:20130/api/v1/webhook/n8n-status".to_string(),

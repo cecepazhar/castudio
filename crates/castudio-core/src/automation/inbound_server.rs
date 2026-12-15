@@ -1,7 +1,7 @@
 use crate::db::get_connection;
 use axum::{
     extract::{Json, Path},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::IntoResponse,
     routing::{get, post},
     Router,
@@ -50,7 +50,10 @@ pub fn start_inbound_listener_if_needed() {
             .route(
                 "/api/v1/schedules/status/{token}",
                 get(get_status_by_token_handler),
-            );
+            )
+            .route("/api/v1/shorts/tools", get(shorts_tools_handler))
+            .route("/api/v1/shorts/call/{tool}", post(shorts_call_handler))
+            .route("/api/v1/shorts/chat", post(shorts_chat_handler));
 
         let addr = SocketAddr::from(([127, 0, 0, 1], 20130));
         eprintln!("[CAStudio Inbound] Starting local n8n callback listener on {addr}...");
@@ -188,5 +191,72 @@ async fn get_status_by_token_handler(Path(token): Path<String>) -> impl IntoResp
             StatusCode::NOT_FOUND,
             Json(serde_json::json!({ "error": "Token not found" })),
         ),
+    }
+}
+
+// ---------- Shorts Studio HTTP API (bearer token = setting `shorts_api_token`) ----------
+
+/// The token HTTP clients send as `Authorization: Bearer <token>`; created on first use.
+pub fn shorts_api_token() -> Result<String, crate::StudioError> {
+    if let Some(t) = crate::prefs::get_setting("shorts_api_token")?.filter(|t| !t.is_empty()) {
+        return Ok(t);
+    }
+    let t = format!("cas_{}", uuid::Uuid::new_v4().simple());
+    crate::prefs::save_setting("shorts_api_token", &t)?;
+    Ok(t)
+}
+
+fn authorized(headers: &HeaderMap) -> bool {
+    let Ok(expected) = shorts_api_token() else { return false };
+    headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .is_some_and(|t| t.trim() == expected)
+}
+
+fn unauthorized() -> (StatusCode, Json<serde_json::Value>) {
+    (StatusCode::UNAUTHORIZED, Json(serde_json::json!({ "error": "missing or wrong bearer token (Shorts settings shows it)" })))
+}
+
+async fn shorts_tools_handler(headers: HeaderMap) -> impl IntoResponse {
+    if !authorized(&headers) {
+        return unauthorized();
+    }
+    let tools: Vec<_> = crate::shorts::api::tools()
+        .into_iter()
+        .map(|t| serde_json::json!({ "name": t.name, "description": t.description, "input_schema": t.schema }))
+        .collect();
+    (StatusCode::OK, Json(serde_json::json!({ "tools": tools })))
+}
+
+async fn shorts_call_handler(headers: HeaderMap, Path(tool): Path<String>, body: Option<Json<serde_json::Value>>) -> impl IntoResponse {
+    if !authorized(&headers) {
+        return unauthorized();
+    }
+    let args = body.map(|Json(v)| v).unwrap_or(serde_json::json!({}));
+    match tokio::task::spawn_blocking(move || crate::shorts::api::call(&tool, args)).await {
+        Ok(Ok(v)) => (StatusCode::OK, Json(serde_json::json!({ "ok": true, "result": v }))),
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "ok": false, "error": e.to_string() }))),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "ok": false, "error": e.to_string() }))),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct ShortsChatBody {
+    message: String,
+    session_id: Option<String>,
+    episode_id: Option<String>,
+}
+
+async fn shorts_chat_handler(headers: HeaderMap, Json(b): Json<ShortsChatBody>) -> impl IntoResponse {
+    if !authorized(&headers) {
+        return unauthorized();
+    }
+    let res = tokio::task::spawn_blocking(move || crate::shorts::chat::send(b.session_id.as_deref(), b.episode_id.as_deref(), &b.message)).await;
+    match res {
+        Ok(Ok(v)) => (StatusCode::OK, Json(serde_json::to_value(v).unwrap_or_default())),
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": e.to_string() }))),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "error": e.to_string() }))),
     }
 }
