@@ -10,7 +10,7 @@ use std::time::Duration;
 
 const HIDDEN: [&str; 2] = ["shorts_approve", "shorts_delete"];
 const MAX_ROUNDS: usize = 10;
-pub const OPENCODE_GO_URL: &str = "https://opencode.ai/zen/go/v1";
+pub const OPENCODE_GO_URL: &str = "https://opencode.ai/inference/go/openai/v1";
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
@@ -69,13 +69,45 @@ fn get_json(url: &str, key: &str) -> Result<Value, StudioError> {
     serde_json::from_str(&body).map_err(|e| StudioError::Ai(format!("not JSON: {e}")))
 }
 
-/// Model ids the chat provider offers (GET {base}/models).
+/// A model a provider offers. `chat` is false when the provider says the model only speaks another API
+/// (Anthropic messages, OpenAI responses, embeddings...): CAStudio talks chat-completions only.
+#[derive(Debug, Clone, Serialize)]
+pub struct ModelInfo {
+    pub id: String,
+    pub name: String,
+    pub chat: bool,
+    pub tools: bool,
+}
+
+/// GET {base}/models. An empty key falls back to the saved main AI key.
+pub fn models_at(base: &str, key: &str) -> Result<Vec<ModelInfo>, StudioError> {
+    let base = base.trim().trim_end_matches('/');
+    let key = if key.trim().is_empty() || key.starts_with('•') { get_ai_settings()?.api_key } else { key.trim().to_string() };
+    let v = get_json(&format!("{base}/models"), &key)?;
+    let mut out: Vec<ModelInfo> = v["data"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|m| {
+                    let id = m["id"].as_str()?.to_string();
+                    let chat = match m["api"].as_object() {
+                        Some(api) if !api.is_empty() => api.contains_key("chat-completions"),
+                        _ => m["type"].as_str().map_or(true, |t| t == "chat"),
+                    };
+                    let tools = m["capabilities"]["tools"]["supported"].as_bool().unwrap_or(true);
+                    Some(ModelInfo { name: m["name"].as_str().unwrap_or(&id).to_string(), id, chat, tools })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    out.sort_by(|a, b| b.chat.cmp(&a.chat).then(a.id.cmp(&b.id)));
+    Ok(out)
+}
+
+/// Model ids the chat provider offers that it can use (chat-completions).
 pub fn list_models() -> Result<Vec<String>, StudioError> {
     let (base, key, _) = provider()?;
-    let v = get_json(&format!("{base}/models"), &key)?;
-    let mut ids: Vec<String> = v["data"].as_array().map(|a| a.iter().filter_map(|m| m["id"].as_str().map(String::from)).collect()).unwrap_or_default();
-    ids.sort();
-    Ok(ids)
+    Ok(models_at(&base, &key)?.into_iter().filter(|m| m.chat).map(|m| m.id).collect())
 }
 
 fn tool_defs() -> Vec<Value> {

@@ -1,6 +1,12 @@
 <script lang="ts">
   import { getAiSettings, saveAiSettings, generateAi, type AiSettings } from "$lib/api";
   import { onMount } from "svelte";
+  import { aiModels, OPENCODE_GO_URL, type ModelInfo } from "$lib/shorts";
+
+  const PRESETS = [
+    { name: "9Router lokal", url: "http://localhost:20128/v1", hint: "Kunci opsional" },
+    { name: "OpenCode Go", url: OPENCODE_GO_URL, hint: "Butuh API key OpenCode Go" },
+  ];
 
   interface Props {
     isOpen: boolean;
@@ -19,6 +25,38 @@
   let testing = $state(false);
   let testResult = $state<string | null>(null);
   let testSuccess = $state<boolean | null>(null);
+
+  let models = $state<ModelInfo[]>([]);
+  let loadingModels = $state(false);
+  let modelError = $state<string | null>(null);
+  let modelFilter = $state("");
+  let showAll = $state(false);
+
+  const shown = $derived(
+    models.filter((m) => (showAll || m.chat) && (m.id + " " + m.name).toLowerCase().includes(modelFilter.toLowerCase()))
+  );
+
+  function usePreset(url: string) {
+    if (settings.base_url.trim() !== url) {
+      settings.base_url = url;
+      models = [];
+    }
+    loadModels();
+  }
+
+  async function loadModels() {
+    loadingModels = true;
+    modelError = null;
+    try {
+      models = await aiModels(settings.base_url, settings.api_key);
+      if (!models.length) modelError = "Provider tidak mengembalikan daftar model.";
+    } catch (e) {
+      models = [];
+      modelError = `${e}`;
+    } finally {
+      loadingModels = false;
+    }
+  }
 
   onMount(async () => {
     try {
@@ -64,7 +102,7 @@
 
 {#if isOpen}
   <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-    <div class="bg-[#121217] border border-[#272732] rounded-xl w-full max-w-md overflow-hidden shadow-2xl flex flex-col">
+    <div class="bg-[#121217] border border-[#272732] rounded-xl w-full max-w-lg overflow-hidden max-h-[90vh] shadow-2xl flex flex-col">
       <!-- Modal Header -->
       <div class="px-5 py-4 border-b border-[#272732] flex items-center justify-between">
         <div class="flex items-center gap-2">
@@ -80,7 +118,20 @@
       </div>
 
       <!-- Modal Body -->
-      <div class="p-5 space-y-4 text-xs">
+      <div class="p-5 space-y-4 text-xs overflow-y-auto">
+        <div>
+          <span class="block text-[#D1D5DB] font-medium mb-1.5">Provider</span>
+          <div class="flex flex-wrap gap-2">
+            {#each PRESETS as p}
+              <button
+                onclick={() => usePreset(p.url)}
+                title={p.hint}
+                class="px-3 py-1.5 rounded-lg border text-xs transition-colors {settings.base_url.trim() === p.url ? 'border-[#8B5CF6] bg-[#8B5CF6]/15 text-white' : 'border-[#272732] text-[#9CA3AF] hover:text-white hover:border-[#374151]'}"
+              >{p.name}</button>
+            {/each}
+          </div>
+        </div>
+
         <div>
           <label for="ai-base-url-input" class="block text-[#D1D5DB] font-medium mb-1.5">Base URL (OpenAI-Compatible)</label>
           <input
@@ -90,22 +141,10 @@
             placeholder="http://localhost:20128/v1"
             class="w-full bg-[#18181F] border border-[#272732] rounded-lg px-3 py-2 text-white placeholder-[#6B7280] focus:border-[#8B5CF6] focus:outline-none"
           />
-          <span class="text-[10px] text-[#6B7280] mt-1 block">Default 9Router lokal: http://localhost:20128/v1</span>
         </div>
 
         <div>
-          <label for="ai-model-input" class="block text-[#D1D5DB] font-medium mb-1.5">Model Identifier</label>
-          <input
-            id="ai-model-input"
-            type="text"
-            bind:value={settings.model}
-            placeholder="gpt-4o / deepseek-chat / claude-3-5-sonnet"
-            class="w-full bg-[#18181F] border border-[#272732] rounded-lg px-3 py-2 text-white placeholder-[#6B7280] focus:border-[#8B5CF6] focus:outline-none"
-          />
-        </div>
-
-        <div>
-          <label for="ai-key-input" class="block text-[#D1D5DB] font-medium mb-1.5">API Key (Opsional jika 9Router lokal)</label>
+          <label for="ai-key-input" class="block text-[#D1D5DB] font-medium mb-1.5">API Key {settings.base_url.trim() === OPENCODE_GO_URL ? "(OpenCode Go)" : "(opsional untuk 9Router lokal)"}</label>
           <input
             id="ai-key-input"
             type="password"
@@ -113,6 +152,56 @@
             placeholder="sk-..."
             class="w-full bg-[#18181F] border border-[#272732] rounded-lg px-3 py-2 text-white placeholder-[#6B7280] focus:border-[#8B5CF6] focus:outline-none"
           />
+          {#if settings.base_url.trim() === OPENCODE_GO_URL}
+            <span class="text-[10px] text-[#6B7280] mt-1 block">Ambil kunci di opencode.ai → Go → API keys.</span>
+          {/if}
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <label for="ai-model-input" class="text-[#D1D5DB] font-medium">Model</label>
+            <button onclick={loadModels} disabled={loadingModels} class="text-[11px] text-[#A78BFA] hover:text-white disabled:opacity-50">
+              {loadingModels ? "Memuat..." : models.length ? "Muat ulang daftar" : "Ambil daftar model"}
+            </button>
+          </div>
+          <input
+            id="ai-model-input"
+            type="text"
+            bind:value={settings.model}
+            placeholder="hy4-flash / deepseek-v4.1-flash / gpt-4o"
+            class="w-full bg-[#18181F] border border-[#272732] rounded-lg px-3 py-2 text-white placeholder-[#6B7280] focus:border-[#8B5CF6] focus:outline-none"
+          />
+          {#if modelError}
+            <span class="text-[10px] text-[#F87171] mt-1 block break-all">{modelError}</span>
+          {/if}
+          {#if models.length}
+            <div class="mt-2 flex items-center gap-2">
+              <input
+                bind:value={modelFilter}
+                placeholder="Cari model..."
+                class="flex-1 bg-[#18181F] border border-[#272732] rounded-lg px-2 py-1 text-white placeholder-[#6B7280] focus:border-[#8B5CF6] focus:outline-none"
+              />
+              <label class="flex items-center gap-1 text-[10px] text-[#9CA3AF] whitespace-nowrap">
+                <input type="checkbox" bind:checked={showAll} /> semua
+              </label>
+            </div>
+            <div class="mt-1.5 max-h-48 overflow-y-auto rounded-lg border border-[#272732] divide-y divide-[#1E1E28]">
+              {#each shown as m (m.id)}
+                <button
+                  onclick={() => m.chat && (settings.model = m.id)}
+                  disabled={!m.chat}
+                  title={m.chat ? m.id : "Model ini memakai API lain (bukan chat-completions), belum didukung CAStudio"}
+                  class="w-full text-left px-2.5 py-1.5 flex items-center justify-between gap-2 {settings.model === m.id ? 'bg-[#8B5CF6]/20 text-white' : 'text-[#D1D5DB] hover:bg-[#1E1E28]'} disabled:opacity-40 disabled:hover:bg-transparent"
+                >
+                  <span class="truncate">{m.name}</span>
+                  <span class="text-[10px] text-[#6B7280] font-mono shrink-0">{m.id}{m.chat ? "" : " · API lain"}{m.chat && !m.tools ? " · tanpa tools" : ""}</span>
+                </button>
+              {:else}
+                <div class="px-2.5 py-2 text-[#6B7280]">Tidak ada model yang cocok.</div>
+              {/each}
+            </div>
+            <span class="text-[10px] text-[#6B7280] mt-1 block">{models.filter((m) => m.chat).length} model bisa dipakai{models.some((m) => !m.chat) ? `, ${models.filter((m) => !m.chat).length} lainnya memakai API yang belum didukung` : ""}.</span>
+          {/if}
         </div>
 
         {#if testResult}

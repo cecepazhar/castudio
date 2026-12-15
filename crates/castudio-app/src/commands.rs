@@ -393,6 +393,13 @@ pub fn cmd_agent_settings_save(settings: castudio_core::shorts::chat::AgentSetti
 }
 
 #[tauri::command]
+pub async fn cmd_ai_models(base_url: String, api_key: String) -> Result<Vec<castudio_core::shorts::chat::ModelInfo>, StudioError> {
+    tokio::task::spawn_blocking(move || castudio_core::shorts::chat::models_at(&base_url, &api_key))
+        .await
+        .map_err(|e| StudioError::Ai(e.to_string()))?
+}
+
+#[tauri::command]
 pub async fn cmd_agent_models() -> Result<Vec<String>, StudioError> {
     tokio::task::spawn_blocking(castudio_core::shorts::chat::list_models)
         .await

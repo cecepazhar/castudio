@@ -6,7 +6,7 @@ modul inti (`crates/castudio-core/src/shorts/`) melayani empat pintu:
 | Pintu | Untuk | Cara pakai |
 |---|---|---|
 | UI `/shorts` | Anda | menu **Shorts Studio** |
-| Panel chat | Anda, lewat AI | chat di kanan halaman Shorts; modelnya (mis. OpenCode Go) diatur di ⚙ → Chat AI |
+| Panel chat | Anda, lewat AI | chat di kanan halaman Shorts; modelnya ikut Pengaturan AI utama (tombol AI di title bar: preset OpenCode Go + daftar model, mis. `hy4-flash`, `deepseek-v4.1-flash`), atau diganti khusus chat di ⚙ → Chat AI |
 | MCP (stdio) | Claude Code, Hermes | `castudio-mcp` (atau `castudio mcp`) |
 | HTTP API lokal | n8n, skrip | `http://127.0.0.1:20130/api/v1/shorts` + Bearer token (⚙ → Koneksi agent) |
 

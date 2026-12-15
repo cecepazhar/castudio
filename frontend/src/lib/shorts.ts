@@ -72,9 +72,13 @@ export const reveal = (path: string) => invoke<void>("cmd_shorts_reveal", { path
 /** URL the webview can load for a file in the Shorts folder; `v` busts the cache after a re-render. */
 export const fileUrl = (path?: string | null, v?: number) => (path ? `${convertFileSrc(path)}${v ? `?v=${v}` : ""}` : "");
 
-export const OPENCODE_GO_URL = "https://opencode.ai/zen/go/v1";
+export const OPENCODE_GO_URL = "https://opencode.ai/inference/go/openai/v1";
 
 export function postText(p: PlatformPost): string {
   const tags = (p.hashtags || []).map((t) => "#" + t.replace(/^#/, "").replace(/\s+/g, "")).join(" ");
   return tags && !p.caption.includes(tags) ? `${p.caption.trim()}\n\n${tags}` : p.caption.trim();
 }
+
+export interface ModelInfo { id: string; name: string; chat: boolean; tools: boolean }
+/** Models at any OpenAI-compatible base URL; an empty key uses the saved main AI key. */
+export const aiModels = (base_url: string, api_key: string) => invoke<ModelInfo[]>("cmd_ai_models", { baseUrl: base_url, apiKey: api_key });

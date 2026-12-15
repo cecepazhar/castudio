@@ -83,6 +83,7 @@ pub fn run() {
             commands::cmd_agent_settings_get,
             commands::cmd_agent_settings_save,
             commands::cmd_agent_models,
+            commands::cmd_ai_models,
             commands::cmd_shorts_chat,
             commands::cmd_shorts_chat_transcript,
             commands::cmd_shorts_connect_info,
