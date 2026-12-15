@@ -6,7 +6,6 @@ use crate::error::StudioError;
 use crate::prefs::{get_ai_settings, get_setting, save_setting};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::time::Duration;
 
 const HIDDEN: [&str; 2] = ["shorts_approve", "shorts_delete"];
 const MAX_ROUNDS: usize = 10;
@@ -52,7 +51,7 @@ fn provider() -> Result<(String, String, String), StudioError> {
 }
 
 fn agent(secs: u64) -> ureq::Agent {
-    ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(secs))).http_status_as_error(false).build().into()
+    crate::ai::provider_agent(secs)
 }
 
 fn get_json(url: &str, key: &str) -> Result<Value, StudioError> {
@@ -64,7 +63,7 @@ fn get_json(url: &str, key: &str) -> Result<Value, StudioError> {
     let status = res.status().as_u16();
     let body = res.body_mut().read_to_string().map_err(|e| StudioError::Ai(e.to_string()))?;
     if status != 200 {
-        return Err(StudioError::Ai(format!("HTTP {status}: {}", body.chars().take(300).collect::<String>())));
+        return Err(StudioError::Ai(crate::ai::provider_error(status, &body)));
     }
     serde_json::from_str(&body).map_err(|e| StudioError::Ai(format!("not JSON: {e}")))
 }
@@ -176,9 +175,12 @@ pub fn transcript(id: &str) -> Result<Vec<Value>, StudioError> {
         .collect())
 }
 
-fn complete(base: &str, key: &str, model: &str, messages: &[Value]) -> Result<Value, StudioError> {
+fn complete(base: &str, key: &str, model: &str, session: &str, messages: &[Value]) -> Result<Value, StudioError> {
     let body = json!({ "model": model, "messages": messages, "tools": tool_defs(), "tool_choice": "auto", "temperature": 0.3, "stream": false });
-    let mut req = agent(180).post(&format!("{base}/chat/completions")).header("Content-Type", "application/json");
+    let mut req = agent(180)
+        .post(&format!("{base}/chat/completions"))
+        .header("Content-Type", "application/json")
+        .header("x-opencode-session", session);
     if !key.is_empty() {
         req = req.header("Authorization", &format!("Bearer {key}"));
     }
@@ -186,7 +188,7 @@ fn complete(base: &str, key: &str, model: &str, messages: &[Value]) -> Result<Va
     let status = res.status().as_u16();
     let text = res.body_mut().read_to_string().map_err(|e| StudioError::Ai(e.to_string()))?;
     if status != 200 {
-        return Err(StudioError::Ai(format!("HTTP {status}: {}", text.chars().take(400).collect::<String>())));
+        return Err(StudioError::Ai(crate::ai::provider_error(status, &text)));
     }
     let v: Value = serde_json::from_str(&text).map_err(|e| StudioError::Ai(format!("not JSON: {e}")))?;
     v["choices"][0]["message"].as_object().map(|m| Value::Object(m.clone())).ok_or_else(|| StudioError::Ai(format!("no message in reply: {}", text.chars().take(300).collect::<String>())))
@@ -217,7 +219,7 @@ pub fn send(session_id: Option<&str>, episode_id: Option<&str>, message: &str) -
     let mut actions = vec![];
     let mut reply = String::new();
     for _ in 0..MAX_ROUNDS {
-        let msg = complete(&base, &key, &model, &sess.messages)?;
+        let msg = complete(&base, &key, &model, &sess.id, &sess.messages)?;
         let calls = msg["tool_calls"].as_array().cloned().unwrap_or_default();
         let mut keep = msg.clone();
         if keep["content"].is_null() {

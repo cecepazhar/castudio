@@ -31,6 +31,31 @@ pub struct GenerateAiResponse {
     pub duration_ms: u64,
 }
 
+/// How CAStudio names itself to AI providers. OpenCode Go refuses generic HTTP-library user agents.
+pub fn user_agent() -> String {
+    format!("CAStudio/{}", env!("CARGO_PKG_VERSION"))
+}
+
+/// One HTTP agent for chat-completions calls: our own user agent, and provider errors come back as a
+/// response (not a bare status) so their message can be shown.
+pub fn provider_agent(secs: u64) -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(secs)))
+        .user_agent(user_agent())
+        .http_status_as_error(false)
+        .build()
+        .into()
+}
+
+/// The provider's own error text, shortened, e.g. OpenCode Go's `{"error":{"message":...}}`.
+pub fn provider_error(status: u16, body: &str) -> String {
+    let msg = serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|v| v["error"]["message"].as_str().or(v["message"].as_str()).map(String::from))
+        .unwrap_or_else(|| body.chars().take(400).collect());
+    format!("HTTP {status}: {msg}")
+}
+
 pub fn generate_completion(req: GenerateAiRequest) -> Result<GenerateAiResponse, StudioError> {
     let settings = get_ai_settings()?;
     let base_url = settings.base_url.trim().trim_end_matches('/');
@@ -78,12 +103,13 @@ pub fn generate_completion(req: GenerateAiRequest) -> Result<GenerateAiResponse,
     let url = format!("{base_url}/chat/completions");
     let start = Instant::now();
 
-    let config = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(60)))
-        .build();
-    let agent: ureq::Agent = config.into();
-
-    let mut request = agent.post(&url).header("Content-Type", "application/json");
+    let agent = provider_agent(180);
+    // OpenCode Go routes and caches by conversation; every completion here is its own conversation.
+    let session = Uuid::new_v4().to_string();
+    let mut request = agent
+        .post(&url)
+        .header("Content-Type", "application/json")
+        .header("x-opencode-session", &session);
     if !settings.api_key.trim().is_empty() {
         request = request.header("Authorization", &format!("Bearer {}", settings.api_key.trim()));
     }
@@ -92,9 +118,13 @@ pub fn generate_completion(req: GenerateAiRequest) -> Result<GenerateAiResponse,
         StudioError::Ai(format!("Failed to connect to AI provider at {url}: {e}"))
     })?;
 
+    let status = response.status().as_u16();
     let body = response.body_mut().read_to_string().map_err(|e| {
         StudioError::Ai(format!("Failed to read response from AI provider: {e}"))
     })?;
+    if !(200..300).contains(&status) {
+        return Err(StudioError::Ai(format!("{url}: {}", provider_error(status, &body))));
+    }
 
     let duration_ms = start.elapsed().as_millis() as u64;
 
