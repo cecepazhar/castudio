@@ -35,6 +35,7 @@ pub fn tools() -> Vec<Tool> {
             "style":{"type":"string","enum":["papercraft","pixelcore","stickman","isometric"]},
             "lang":{"type":"string","enum":["id","en"]},"project_id":{"type":"string"},"duration":{"type":"number","description":"seconds, default 39"}},"required":["title","style"]}) },
         Tool { name: "shorts_update", description: "Change an episode: pass a JSON object with any of title, topic, duration, beats [{id,start,end,caption,vo,visual}], voice {provider: elevenlabs|edge|kokoro|file|none, voice, model, en_model, speed, stability, similarity}, beds [{file,from,to,gain,fade}], end_card {enabled,at,append}, burn_captions. Changing beats withdraws the approvals.", schema: id_schema(json!({"patch":{"type":"object"}})) },
+        Tool { name: "shorts_suggest", description: "Draft a new episode from a rough idea: title, fuller topic, look (style), language and length, using the project's Bible and brand kit. Returns the fields for shorts_create; creates nothing.", schema: json!({"type":"object","properties":{"idea":{"type":"string"},"project_id":{"type":"string"}},"required":["idea"]}) },
         Tool { name: "shorts_generate_script", description: "Write the beats with CAStudio's own AI provider (uses the Project Bible and brand kit). You may instead write the beats yourself with shorts_update.", schema: id_schema(json!({})) },
         Tool { name: "shorts_approve", description: "Record the USER's approval of a stage: script, stills or final. Call it only after the user said yes to that stage in their own words; never approve on your own.", schema: id_schema(json!({"stage":{"type":"string","enum":["script","stills","final"]},"approved":{"type":"boolean","description":"default true; false withdraws it"}})) },
         Tool { name: "shorts_agent_brief", description: "papercraft/pixelcore: write AGENT_BRIEF.md (beats, timing, file contract) into the episode folder and return it with a one-line prompt for the agent that builds the scene.", schema: id_schema(json!({})) },
@@ -118,6 +119,7 @@ pub fn call(name: &str, a: Value) -> Result<Value, StudioError> {
             update(id, a.get("patch").cloned().unwrap_or(json!({})))?;
             episode_view(id)
         }
+        "shorts_suggest" => to(script::suggest(s(&a, "idea").unwrap_or(""), opt(&a, "project_id"))?),
         "shorts_generate_script" => {
             let id = s(&a, "id")?;
             script::generate(id)?;

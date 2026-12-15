@@ -11,9 +11,11 @@
   interface Props {
     isOpen: boolean;
     onClose: () => void;
+    /** render as a panel inside a page (Settings) instead of a dialog */
+    inline?: boolean;
   }
 
-  let { isOpen, onClose }: Props = $props();
+  let { isOpen, onClose, inline = false }: Props = $props();
 
   let settings = $state<AiSettings>({
     base_url: "http://localhost:20128/v1",
@@ -83,9 +85,9 @@
     saving = true;
     try {
       await saveAiSettings(settings);
-      onClose();
+      if (inline) { testResult = "✓ Pengaturan AI disimpan."; testSuccess = true; } else onClose();
     } catch (e) {
-      alert(`Gagal menyimpan: ${e}`);
+      testResult = `Gagal menyimpan: ${e}`; testSuccess = false;
     } finally {
       saving = false;
     }
@@ -113,15 +115,15 @@
 </script>
 
 {#if isOpen}
-  <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-    <div class="bg-[#121217] border border-[#272732] rounded-xl w-full max-w-lg overflow-hidden max-h-[90vh] shadow-2xl flex flex-col">
+  <div class={inline ? "w-full" : "fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"}>
+    <div class="bg-[#121217] border border-[#272732] rounded-xl w-full {inline ? 'max-w-2xl' : 'max-w-lg max-h-[90vh] shadow-2xl'} overflow-hidden flex flex-col">
       <!-- Modal Header -->
       <div class="px-5 py-4 border-b border-[#272732] flex items-center justify-between">
         <div class="flex items-center gap-2">
           <div class="w-3 h-3 rounded-full bg-[#8B5CF6]"></div>
           <h3 class="font-bold text-white text-sm">Pengaturan AI & Model</h3>
         </div>
-        <button onclick={onClose} class="text-[#9CA3AF] hover:text-white p-1 rounded">
+        <button onclick={onClose} class="text-[#9CA3AF] hover:text-white p-1 rounded {inline ? 'hidden' : ''}" aria-label="Tutup">
           <svg class="w-4 h-4" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
             <line x1="18" y1="6" x2="6" y2="18"></line>
             <line x1="6" y1="6" x2="18" y2="18"></line>
@@ -253,7 +255,7 @@
         <div class="flex items-center gap-2">
           <button
             onclick={onClose}
-            class="px-3 py-1.5 rounded-lg hover:bg-[#1E1E28] text-[#9CA3AF] text-xs transition-colors"
+            class="px-3 py-1.5 rounded-lg hover:bg-[#1E1E28] text-[#9CA3AF] text-xs transition-colors {inline ? 'hidden' : ''}"
           >
             Batal
           </button>

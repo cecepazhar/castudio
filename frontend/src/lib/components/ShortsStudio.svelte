@@ -7,6 +7,7 @@
   } from "$lib/shorts";
   import ShortsChat from "./ShortsChat.svelte";
   import ShortsSettings from "./ShortsSettings.svelte";
+  import { projectStore } from "$lib/stores/projectStore.svelte";
 
   let { projectId }: { projectId?: string } = $props();
 
@@ -54,8 +55,22 @@
   let copied = $state("");
   let timer: ReturnType<typeof setInterval> | null = null;
 
+  // All episodes, filtered here: an episode the chat made outside a project must not vanish from view.
+  let scope = $state<"all" | "project" | "none">("all");
+  const projectName = (pid: string | null) => (pid ? projectStore.projects.find((p) => p.id === pid)?.title ?? "proyek lain" : "");
+  const shown = $derived(list.filter((e) => scope === "all" || (scope === "project" ? e.project_id === projectId : !e.project_id)));
+
   async function refreshList() {
-    try { list = await shorts.list(projectId); } catch (e) { err = String(e); }
+    try { list = await shorts.list(); } catch (e) { err = String(e); }
+  }
+
+  let suggesting = $state(false);
+  async function suggestDraft() {
+    suggesting = true; err = "";
+    try {
+      const s = await shorts.suggest(draft.topic.trim() || draft.title.trim(), projectId);
+      draft = { title: s.title, topic: s.topic, style: s.style, lang: s.lang, duration: Math.round(s.duration) };
+    } catch (e) { err = String(e); } finally { suggesting = false; }
   }
 
   async function open(id: string) {
@@ -222,7 +237,7 @@
     if (r) note = `Diantrikan: ${r.map((q) => q.platform).join(", ")} — pantau di Automation & Drip.`;
   }
 
-  $effect(() => { projectId; refreshList(); });
+  $effect(() => { refreshList(); });
 
   const ep = $derived(sel?.episode);
   const running = $derived(job?.job.state === "running");
@@ -274,8 +289,11 @@
     </div>
     {#if showNew}
       <div class="p-3 space-y-2 border-b border-[#272732] bg-[#121217]">
+        <textarea class="inp h-20" placeholder="Ide singkat, mis. 'kenapa suara hujan bikin fokus'" bind:value={draft.topic}></textarea>
+        <button class="btn w-full" disabled={suggesting} onclick={suggestDraft} title="AI mengisi judul, topik, gaya, bahasa & durasi dari ide di atas, memakai Project Bible proyek aktif">
+          {suggesting ? "⏳ AI mengisi…" : "✨ Isi semua dengan AI"}
+        </button>
         <input class="inp" placeholder="Judul episode" bind:value={draft.title} />
-        <textarea class="inp h-20" placeholder="Cerita / pesan utama (topik)" bind:value={draft.topic}></textarea>
         <div class="grid grid-cols-2 gap-1.5">
           {#each STYLES as s}
             <button title={s.note} class="px-2 py-1.5 rounded-lg border text-left {draft.style === s.key ? 'border-[#8B5CF6] bg-[#8B5CF6]/15 text-white' : 'border-[#272732] text-[#9CA3AF] hover:text-white'}" onclick={() => (draft.style = s.key)}>{s.label}</button>
@@ -289,17 +307,23 @@
         <button class="btn-primary w-full" disabled={!draft.title || !!busy} onclick={create}>Buat episode</button>
       </div>
     {/if}
+    <div class="px-2 pt-2 flex gap-1 text-[10px]">
+      {#each [["all", "Semua"], ["project", "Proyek ini"], ["none", "Tanpa proyek"]] as [k, l]}
+        <button class="px-2 py-0.5 rounded-full {scope === k ? 'bg-[#8B5CF6]/20 text-white' : 'text-[#6B7280] hover:text-white'}" disabled={k === "project" && !projectId} onclick={() => (scope = k as typeof scope)}>{l}</button>
+      {/each}
+    </div>
     <div class="flex-1 overflow-y-auto p-2 space-y-1">
-      {#each list as e}
+      {#each shown as e}
         <button class="w-full text-left px-2.5 py-2 rounded-xl {sel?.episode.id === e.id ? 'bg-[#8B5CF6]/15 text-white' : 'hover:bg-[#18181F] text-[#D1D5DB]'}" onclick={() => open(e.id)}>
           <div class="font-medium truncate">{e.title}</div>
           <div class="flex items-center gap-1.5 mt-0.5 text-[10px] text-[#6B7280]">
             <span class="capitalize">{e.style}</span>·<span>{STAGES[e.stage] ?? e.stage}</span>
+            {#if scope === "all" && e.project_id && e.project_id !== projectId}<span class="truncate">· {projectName(e.project_id)}</span>{/if}
             {#if e.job_state === "running"}<span class="text-amber-300">· berjalan</span>{/if}
           </div>
         </button>
       {:else}
-        <div class="text-[#6B7280] p-3">Belum ada episode. Klik <b>+ Baru</b>, atau minta AI di panel chat.</div>
+        <div class="text-[#6B7280] p-3">{list.length ? "Tidak ada episode di filter ini." : ""} {list.length ? "" : "Belum ada episode."} Klik <b>+ Baru</b>, atau minta AI di panel chat.</div>
       {/each}
     </div>
   </aside>
@@ -589,7 +613,7 @@
   </section>
 
   {#if showChat}
-    <ShortsChat episodeId={sel?.episode.id} onChanged={() => { refreshList(); if (sel) reload(); }} onClose={() => (showChat = false)} />
+    <ShortsChat episodeId={sel?.episode.id} {projectId} onChanged={(id) => { refreshList(); if (id && id !== sel?.episode.id) open(id); else if (sel) reload(); }} onClose={() => (showChat = false)} />
   {:else}
     <button class="w-8 shrink-0 border-l border-[#272732] text-[#9CA3AF] hover:text-white [writing-mode:vertical-rl] py-3" onclick={() => (showChat = true)}>💬 Chat AI</button>
   {/if}
@@ -600,21 +624,9 @@
 {/if}
 
 <style>
-  :global(.inp) { width: 100%; background: #18181f; border: 1px solid #272732; border-radius: 0.5rem; padding: 0.4rem 0.6rem; color: #fff; }
-  :global(.inp:focus) { border-color: #8b5cf6; outline: none; }
-  :global(.lbl) { display: block; color: #9ca3af; font-size: 10px; margin-bottom: 2px; }
-  :global(.btn) { padding: 0.4rem 0.75rem; border-radius: 0.5rem; border: 1px solid #374151; color: #d1d5db; }
-  :global(.btn:hover) { background: #1f2937; }
-  :global(.btn:disabled), :global(.btn-primary:disabled) { opacity: 0.45; }
-  :global(.btn-primary) { padding: 0.4rem 0.9rem; border-radius: 0.5rem; background: #8b5cf6; color: #fff; font-weight: 600; }
-  :global(.btn-primary:hover) { background: #7c3aed; }
-  :global(.btn-ghost) { padding: 0.25rem 0.5rem; border-radius: 0.4rem; color: #9ca3af; }
-  :global(.btn-ghost:hover) { background: #1e1e28; color: #fff; }
-  :global(.card) { background: #121217; border: 1px solid #272732; border-radius: 0.75rem; padding: 0.75rem; }
   .num { display: flex; flex-direction: column; }
   .num span { font-size: 9px; color: #6b7280; }
   .num input { padding-right: 0.3rem; font-variant-numeric: tabular-nums; }
   .num input::-webkit-inner-spin-button { opacity: 0.4; }
-  :global(.chip) { padding: 0.15rem 0.5rem; border: 1px solid #272732; border-radius: 999px; color: #9ca3af; font-size: 10px; }
   .log { max-height: 7rem; overflow-y: auto; font-size: 10px; color: #9ca3af; white-space: pre-wrap; background: #0a0a0c; border-radius: 0.4rem; padding: 0.4rem; }
 </style>

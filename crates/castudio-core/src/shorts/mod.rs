@@ -325,7 +325,8 @@ pub fn create(input: CreateEpisodeInput) -> Result<Episode, StudioError> {
     if input.title.trim().is_empty() {
         return Err(StudioError::Validation("title is empty".into()));
     }
-    let base = format!("{}-{}", Utc::now().format("%Y%m%d"), slugify(&input.title));
+    // The user's own date, not UTC: an episode made at 05:00 in Jakarta belongs to that day.
+    let base = format!("{}-{}", chrono::Local::now().format("%Y%m%d"), slugify(&input.title));
     let mut id = base.clone();
     let mut n = 2;
     while shorts_root().join(&id).exists() {

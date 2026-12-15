@@ -29,7 +29,8 @@ export interface PublishPack { cover_text: string; cover_at: number; youtube: Pl
 export interface JobView { id: string; job: Job; result: any; log_tail: string }
 export interface ShortsSettings { elevenlabs_api_key: string; elevenlabs_max_chars: number; shorts_dir: string; sf_engine: string; ffmpeg: string }
 export interface AgentSettings { base_url: string; api_key: string; model: string }
-export interface ChatReply { session_id: string; reply: string; actions: { tool: string; args: any; ok: boolean; summary: string }[]; model: string }
+export interface ChatReply { session_id: string; reply: string; actions: { tool: string; args: any; ok: boolean; summary: string }[]; model: string; episode_id: string | null }
+export interface Suggestion { title: string; topic: string; style: Style; lang: string; duration: number }
 
 export const call = <T = any>(tool: string, args: Record<string, unknown> = {}) => invoke<T>("cmd_shorts_call", { tool, args });
 
@@ -39,6 +40,7 @@ export const shorts = {
   get: (id: string) => call<EpisodeView>("shorts_get", { id }),
   create: (a: { title: string; topic: string; style: Style; lang: string; duration: number; project_id?: string }) => call<EpisodeView>("shorts_create", a),
   update: (id: string, patch: Partial<Episode>) => call<EpisodeView>("shorts_update", { id, patch }),
+  suggest: (idea: string, project_id?: string) => call<Suggestion>("shorts_suggest", project_id ? { idea, project_id } : { idea }),
   script: (id: string) => call<EpisodeView>("shorts_generate_script", { id }),
   approve: (id: string, stage: string, approved = true) => call<EpisodeView>("shorts_approve", { id, stage, approved }),
   brief: (id: string) => call<{ prompt: string; brief_path: string; markdown: string; skill: string; episode_dir: string }>("shorts_agent_brief", { id }),
@@ -63,8 +65,8 @@ export const settingsSave = (settings: ShortsSettings) => invoke<void>("cmd_shor
 export const agentGet = () => invoke<AgentSettings>("cmd_agent_settings_get");
 export const agentSave = (settings: AgentSettings) => invoke<void>("cmd_agent_settings_save", { settings });
 export const agentModels = () => invoke<string[]>("cmd_agent_models");
-export const chatSend = (message: string, sessionId?: string, episodeId?: string) =>
-  invoke<ChatReply>("cmd_shorts_chat", { sessionId: sessionId ?? null, episodeId: episodeId ?? null, message });
+export const chatSend = (message: string, sessionId?: string, episodeId?: string, projectId?: string) =>
+  invoke<ChatReply>("cmd_shorts_chat", { sessionId: sessionId ?? null, episodeId: episodeId ?? null, projectId: projectId ?? null, message });
 export const connectInfo = () => invoke<{ mcp_command: string; http_base: string; http_token: string; shorts_dir: string }>("cmd_shorts_connect_info");
 export const exportFile = (src: string, dest: string) => invoke<void>("cmd_shorts_export_file", { src, dest });
 export const readText = (path: string) => invoke<string>("cmd_shorts_read_text", { path });

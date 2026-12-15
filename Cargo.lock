@@ -344,7 +344,7 @@ dependencies = [
 
 [[package]]
 name = "castudio-app"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "castudio-core",
  "chrono",
@@ -361,7 +361,7 @@ dependencies = [
 
 [[package]]
 name = "castudio-core"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "axum",
  "chrono",

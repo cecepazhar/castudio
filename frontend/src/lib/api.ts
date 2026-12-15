@@ -75,6 +75,7 @@ export const windowMinimize = () => invoke("window_minimize");
 export const windowMaximize = () => invoke("window_maximize");
 export const windowClose = () => invoke("window_close");
 export const windowStartDragging = () => invoke("window_start_dragging");
+export const appVersionGet = () => invoke<string>("cmd_app_version");
 
 // Projects
 export const listProjects = () => invoke<Project[]>("cmd_list_projects");

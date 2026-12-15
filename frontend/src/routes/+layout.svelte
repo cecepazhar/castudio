@@ -2,18 +2,20 @@
   import "../app.css";
   import { page } from "$app/state";
   import { onMount, type Snippet } from "svelte";
-  import { windowMinimize, windowMaximize, windowClose } from "$lib/api";
+  import { windowMinimize, windowMaximize, windowClose, windowStartDragging, appVersionGet } from "$lib/api";
+  import Logo from "$lib/components/Logo.svelte";
+  import { boot } from "$lib/boot";
   import { projectStore } from "$lib/stores/projectStore.svelte";
   import FloatingAiCard from "$lib/components/FloatingAiCard.svelte";
   import SettingsModal from "$lib/components/SettingsModal.svelte";
 
   let { children }: { children: Snippet } = $props();
 
-  let isCollapsed = $state(false);
+  let isCollapsed = $state(typeof localStorage !== "undefined" && localStorage.getItem("castudio_sidebar_collapsed") === "true");
   let showSettingsModal = $state(false);
 
-  onMount(async () => {
-    await projectStore.init();
+  onMount(() => {
+    void boot(() => projectStore.init());
   });
 
   const menus = [
@@ -79,6 +81,24 @@
     },
   ];
 
+  const NO_DRAG = "button, input, textarea, a, select, [role='button'], .no-drag";
+  const settingsMenu = menus.find((m) => m.key === "settings")!;
+  const navMenus = menus.filter((m) => m.key !== "settings");
+  const current = $derived(menus.find((m) => isActive(m.href)) ?? menus[0]);
+
+  let appVersion = $state("");
+  onMount(() => { appVersionGet().then((v) => (appVersion = v)).catch(() => {}); });
+
+  function toggleSidebar() {
+    isCollapsed = !isCollapsed;
+    try { localStorage.setItem("castudio_sidebar_collapsed", String(isCollapsed)); } catch {}
+  }
+
+  function startDragging(e: MouseEvent) {
+    if (e.button !== 0 || (e.target as HTMLElement | null)?.closest(NO_DRAG)) return;
+    windowStartDragging().catch(() => {});
+  }
+
   function isActive(href: string): boolean {
     if (href === "/") {
       return page.url.pathname === "/";
@@ -88,168 +108,109 @@
 </script>
 
 <div class="h-screen w-screen flex flex-col bg-[#0A0A0C] text-[#EDEDED] overflow-hidden select-none font-sans">
-  <!-- CAUI v1.1 Frameless TitleBar -->
+  <!-- Title bar: shares the window background with the sidebar, no dividing line (caframework / CAMark shell) -->
   <header
     data-tauri-drag-region
-    class="h-11 bg-[#0A0A0C] border-b border-[#272732] flex items-center justify-between px-3 select-none text-xs text-[#9CA3AF] z-50 shrink-0"
+    onmousedown={startDragging}
+    ondblclick={(e) => { if (!(e.target as HTMLElement | null)?.closest(NO_DRAG)) windowMaximize(); }}
+    class="h-12 flex items-center gap-2 pl-3 pr-1 shrink-0 select-none cursor-default text-xs text-[#9CA3AF] z-50"
   >
-    <!-- Left: Brand Logo & Breadcrumb Navigation -->
-    <div class="flex items-center gap-2.5">
-      <div class="w-5 h-5 rounded-md bg-[#0A0A0C] border border-[#8B5CF6]/50 flex items-center justify-center shadow-[0_0_10px_rgba(139,92,246,0.3)]">
-        <svg class="w-3.5 h-3.5" viewBox="0 0 512 512" fill="none">
-          <defs>
-            <linearGradient id="studioSymbol" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stop-color="#C084FC" />
-              <stop offset="100%" stop-color="#8B5CF6" />
-            </linearGradient>
-          </defs>
-          <polygon points="256,92 396,256 256,420 116,256" stroke="url(#studioSymbol)" stroke-width="32" stroke-linejoin="round" stroke-linecap="round"/>
-          <line x1="256" y1="92" x2="256" y2="420" stroke="#C084FC" stroke-width="28" stroke-linecap="round"/>
-          <line x1="116" y1="256" x2="396" y2="256" stroke="#A855F7" stroke-width="28" stroke-linecap="round"/>
-        </svg>
-      </div>
-      <span class="font-bold tracking-wider text-white text-xs">CASTUDIO</span>
-      <span class="text-[#4B5563]">/</span>
-      <span class="text-[#D1D5DB] font-medium truncate max-w-[240px]">
-        {projectStore.activeProject?.title || "Sovereign Engineering Studio"}
-      </span>
+    <div class="flex items-center gap-1.5 min-w-0 flex-1" data-tauri-drag-region>
+      <svg class="w-3.5 h-3.5 shrink-0 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d={current.icon} />
+      </svg>
+      <span class="font-semibold text-white shrink-0" data-tauri-drag-region>{current.label}</span>
+      {#if projectStore.activeProject}
+        <span class="text-[#4B5563]" data-tauri-drag-region>/</span>
+        <span class="text-[#9CA3AF] truncate max-w-[260px]" data-tauri-drag-region>{projectStore.activeProject.title}</span>
+      {/if}
     </div>
 
-    <!-- Center Status Indicator -->
-    <div class="hidden md:flex items-center gap-2">
-      <div class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></div>
-      <span class="text-[11px] text-[#6B7280] font-mono">CAUI v1.1 · Zero-Knowledge Local Engine</span>
-    </div>
-
-    <!-- Right Controls: Pro Badge, Settings, Window Controls -->
-    <div class="flex items-center gap-1.5">
-      <!-- Pro Status Badge with Aurora Glow -->
-      <div class="hidden sm:flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold text-amber-300 bg-amber-500/15 border border-amber-500/30 shadow-xs mr-1">
-        <span>★</span>
-        <span>PRO EDITION</span>
+    <div class="flex items-center gap-1 shrink-0" data-tauri-drag-region>
+      <span class="hidden sm:block w-1.5 h-1.5 mx-1 rounded-full bg-emerald-500 animate-pulse shadow-[0_0_6px_rgba(16,185,129,0.8)]" title="Zero-Knowledge Local Engine aktif"></span>
+      <span class="hidden sm:flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold text-amber-300 bg-amber-500/10 mr-1">★ PRO</span>
+      <button onclick={() => (showSettingsModal = true)} title="Pengaturan AI & Model" aria-label="Pengaturan AI & Model" class="h-8 px-2 rounded-md flex items-center gap-1.5 hover:bg-[#1E1E28] hover:text-white transition-colors">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z" /></svg>
+        <span class="hidden lg:inline">AI</span>
+      </button>
+      <a href="/settings" title="Pengaturan" aria-label="Pengaturan" class="h-8 w-8 rounded-md flex items-center justify-center hover:bg-[#1E1E28] hover:text-white transition-colors">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d={settingsMenu.icon} /></svg>
+      </a>
+      <div class="flex items-center pl-1 ml-1 border-l border-[#272732]">
+        <button onclick={windowMinimize} class="h-8 w-9 rounded-md flex items-center justify-center hover:bg-[#1E1E28] hover:text-white transition-colors" title="Minimize" aria-label="Minimize">
+          <svg class="w-3 h-3" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+        </button>
+        <button onclick={windowMaximize} class="h-8 w-9 rounded-md flex items-center justify-center hover:bg-[#1E1E28] hover:text-white transition-colors" title="Maximize" aria-label="Maximize">
+          <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"></rect></svg>
+        </button>
+        <button onclick={windowClose} class="h-8 w-9 rounded-md flex items-center justify-center hover:bg-rose-500 hover:text-white transition-colors" title="Close" aria-label="Close">
+          <svg class="w-3 h-3" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
       </div>
-
-      <!-- Settings Quick Trigger -->
-      <button
-        onclick={() => (showSettingsModal = true)}
-        title="Pengaturan AI & Model"
-        class="p-1.5 hover:bg-[#1E1E28] rounded text-[#9CA3AF] hover:text-white transition-colors"
-      >
-        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <circle cx="12" cy="12" r="3"></circle>
-          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-        </svg>
-      </button>
-
-      <!-- Divider -->
-      <div class="h-3.5 w-px bg-neutral-800 mx-0.5"></div>
-
-      <!-- Frameless Window Controls -->
-      <button
-        onclick={windowMinimize}
-        class="p-1.5 hover:bg-[#1E1E28] rounded text-[#9CA3AF] hover:text-white transition-colors"
-        title="Minimize"
-      >
-        <svg class="w-3 h-3" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-          <line x1="5" y1="12" x2="19" y2="12"></line>
-        </svg>
-      </button>
-      <button
-        onclick={windowMaximize}
-        class="p-1.5 hover:bg-[#1E1E28] rounded text-[#9CA3AF] hover:text-white transition-colors"
-        title="Maximize"
-      >
-        <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
-        </svg>
-      </button>
-      <button
-        onclick={windowClose}
-        class="p-1.5 hover:bg-rose-500 rounded text-[#9CA3AF] hover:text-white transition-colors"
-        title="Close"
-      >
-        <svg class="w-3 h-3" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-          <line x1="18" y1="6" x2="6" y2="18"></line>
-          <line x1="6" y1="6" x2="18" y2="18"></line>
-        </svg>
-      </button>
     </div>
   </header>
 
-  <!-- Shell Body: Collapsible Sidebar + Raised Content Container -->
   <div class="flex-1 flex min-h-0 overflow-hidden">
-    <!-- Collapsible Sidebar -->
-    <aside
-      class="border-r border-[#272732] bg-[#0A0A0C] flex flex-col justify-between py-2 shrink-0 transition-all duration-200 ease-in-out z-20 {isCollapsed ? 'w-16' : 'w-56'}"
-    >
-      <div class="space-y-1 px-2">
-        <!-- Collapse Toggle Button -->
-        <div class="flex items-center justify-between pb-2 mb-1 border-b border-[#272732]/60 px-1">
-          {#if !isCollapsed}
-            <span class="text-[10px] uppercase font-bold text-neutral-500 font-mono tracking-wider">
-              Menu Studio
-            </span>
-          {/if}
-          <button
-            onclick={() => (isCollapsed = !isCollapsed)}
-            class="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-[#18181F] transition-colors ml-auto"
-            title={isCollapsed ? "Perluas sidebar" : "Ciutkan sidebar"}
-          >
-            <svg class="w-3.5 h-3.5 transition-transform duration-200 {isCollapsed ? 'rotate-180' : ''}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 19l-7-7 7-7m8 14l-7-7 7-7" />
-            </svg>
+    <!-- Sidebar: flat on the window background, no border or card -->
+    <aside class="flex flex-col shrink-0 transition-[width] duration-200 {isCollapsed ? 'w-16' : 'w-60'}" aria-label="Navigasi">
+      <div class="h-14 flex items-center shrink-0 {isCollapsed ? 'justify-center px-2' : 'justify-between pl-4 pr-3'}">
+        {#if isCollapsed}
+          <button onclick={toggleSidebar} title="Perluas sidebar" aria-label="Perluas sidebar" class="p-1.5 rounded-lg hover:bg-[#18181F] transition-colors"><Logo size={24} /></button>
+        {:else}
+          <div class="flex items-center gap-2 min-w-0">
+            <Logo size={24} />
+            <span class="font-bold text-white text-lg tracking-tight truncate">CAStudio</span>
+            {#if appVersion}<span class="text-[10px] px-1.5 py-0.5 rounded border border-[#374151] text-[#9CA3AF] font-mono shrink-0">v{appVersion}</span>{/if}
+          </div>
+          <button onclick={toggleSidebar} title="Ciutkan sidebar" aria-label="Ciutkan sidebar" class="p-1 rounded-md text-[#6B7280] hover:text-white hover:bg-[#18181F] transition-colors shrink-0">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 19l-7-7 7-7m8 14l-7-7 7-7" /></svg>
           </button>
-        </div>
-
-        <!-- Navigation Links -->
-        <nav class="space-y-1">
-          {#each menus as m}
-            {@const active = isActive(m.href)}
-            <a
-              href={m.href}
-              title={isCollapsed ? m.label : ""}
-              class="relative flex items-center gap-3 px-2.5 py-2 rounded-xl text-xs font-medium transition-all group overflow-hidden {active ? 'bg-[#8B5CF6]/15 text-[#C4B5FD] font-bold shadow-xs' : 'text-neutral-400 hover:text-white hover:bg-[#18181F]'}"
-            >
-              {#if active}
-                <!-- Pinned Active Marker -->
-                <span class="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r bg-[#8B5CF6]"></span>
-              {/if}
-              <div class="w-5 h-5 flex items-center justify-center shrink-0">
-                <svg class="w-4 h-4 transition-transform group-hover:scale-110" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d={m.icon} />
-                </svg>
-              </div>
-              {#if !isCollapsed}
-                <span class="truncate whitespace-nowrap">{m.label}</span>
-              {/if}
-            </a>
-          {/each}
-        </nav>
+        {/if}
       </div>
 
-      <!-- Sidebar Footer (Profile / Project Indicator) -->
-      <div class="p-2 border-t border-[#272732]/60">
-        {#if !isCollapsed}
-          <div class="p-2 rounded-xl bg-[#121217] border border-[#272732] flex items-center gap-2 text-xs">
-            <div class="w-7 h-7 rounded-lg bg-[#8B5CF6]/20 border border-[#8B5CF6]/40 flex items-center justify-center text-xs font-bold text-[#A78BFA] shrink-0">
-              CA
+      <nav class="flex-1 min-h-0 overflow-y-auto px-2 space-y-0.5 pt-1 text-[13px]">
+        {#each navMenus as m (m.key)}
+          {@const active = isActive(m.href)}
+          <a
+            href={m.href}
+            title={isCollapsed ? m.label : ""}
+            aria-current={active ? "page" : undefined}
+            class="relative px-2.5 py-2 rounded-lg flex items-center gap-3 transition-colors {isCollapsed ? 'justify-center' : ''} {active ? 'bg-[#8B5CF6]/15 text-white font-medium' : 'text-[#9CA3AF] hover:bg-[#18181F] hover:text-white'}"
+          >
+            {#if active}<span class="absolute -left-2 top-1.5 bottom-1.5 w-[3px] rounded-r bg-[#8B5CF6]" aria-hidden="true"></span>{/if}
+            <svg class="w-[18px] h-[18px] shrink-0 {active ? 'text-[#C4B5FD]' : ''}" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d={m.icon} />
+            </svg>
+            {#if !isCollapsed}<span class="truncate">{m.label}</span>{/if}
+          </a>
+        {/each}
+      </nav>
+
+      <div class="p-2 space-y-0.5 text-[13px]">
+        {#each [settingsMenu] as m}
+          {@const active = isActive(m.href)}
+          <a href={m.href} title={isCollapsed ? m.label : ""} aria-current={active ? "page" : undefined}
+            class="relative px-2.5 py-2 rounded-lg flex items-center gap-3 transition-colors {isCollapsed ? 'justify-center' : ''} {active ? 'bg-[#8B5CF6]/15 text-white font-medium' : 'text-[#9CA3AF] hover:bg-[#18181F] hover:text-white'}">
+            {#if active}<span class="absolute -left-2 top-1.5 bottom-1.5 w-[3px] rounded-r bg-[#8B5CF6]" aria-hidden="true"></span>{/if}
+            <svg class="w-[18px] h-[18px] shrink-0 {active ? 'text-[#C4B5FD]' : ''}" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d={m.icon} /></svg>
+            {#if !isCollapsed}<span class="truncate">{m.label}</span>{/if}
+          </a>
+        {/each}
+        <div class="flex items-center gap-2.5 px-2 py-2 rounded-lg hover:bg-[#18181F] transition-colors {isCollapsed ? 'justify-center' : ''}" title="Prof. Cecep · Sovereign Author">
+          <div class="w-8 h-8 rounded-full bg-[#8B5CF6]/25 flex items-center justify-center text-[11px] font-bold text-[#C4B5FD] shrink-0">CA</div>
+          {#if !isCollapsed}
+            <div class="min-w-0">
+              <div class="text-white text-xs font-semibold truncate">Prof. Cecep</div>
+              <div class="text-[10px] text-[#6B7280] truncate">Sovereign Author</div>
             </div>
-            <div class="truncate">
-              <span class="font-bold text-white text-[11px] block truncate">Prof. Cecep</span>
-              <span class="text-[9px] text-neutral-400 font-mono block">Sovereign Author</span>
-            </div>
-          </div>
-        {:else}
-          <div class="w-8 h-8 mx-auto rounded-lg bg-[#8B5CF6]/20 border border-[#8B5CF6]/40 flex items-center justify-center text-xs font-bold text-[#A78BFA]" title="Prof. Cecep (Sovereign Author)">
-            CA
-          </div>
-        {/if}
+          {/if}
+        </div>
       </div>
     </aside>
 
-    <!-- Raised Content Container (CAUI v1.1 standard: #0e0e0e outer, elevated card #161616 with rounded-tl-xl) -->
-    <main class="flex-1 min-w-0 flex flex-col overflow-hidden bg-[#0A0A0C]">
-      <div class="flex-1 min-w-0 flex flex-col overflow-hidden bg-[#121217] rounded-tl-2xl border-t border-l border-[#272732] shadow-2xl relative">
+    <!-- Raised content panel: only its top-left corner rounds into the shell -->
+    <main class="flex-1 min-w-0 flex flex-col overflow-hidden">
+      <div class="flex-1 min-w-0 flex flex-col overflow-hidden bg-[#121217] rounded-tl-xl border-t border-l border-[#272732] relative">
         {@render children()}
       </div>
     </main>

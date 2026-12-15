@@ -38,3 +38,19 @@ body {
   color: var(--text-primary);
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
+
+/* Shared form pieces (Shorts Studio, settings). In a layer so Tailwind utilities (w-16, h-8...) still win. */
+@layer components {
+  .inp { width: 100%; background: #18181f; border: 1px solid #272732; border-radius: 0.5rem; padding: 0.4rem 0.6rem; color: #fff; }
+  .inp:focus { border-color: #8b5cf6; outline: none; }
+  .lbl { display: block; color: #9ca3af; font-size: 10px; margin-bottom: 2px; }
+  .btn { padding: 0.4rem 0.75rem; border-radius: 0.5rem; border: 1px solid #374151; color: #d1d5db; }
+  .btn:hover { background: #1f2937; }
+  .btn:disabled, .btn-primary:disabled { opacity: 0.45; }
+  .btn-primary { padding: 0.4rem 0.9rem; border-radius: 0.5rem; background: #8b5cf6; color: #fff; font-weight: 600; }
+  .btn-primary:hover { background: #7c3aed; }
+  .btn-ghost { padding: 0.25rem 0.5rem; border-radius: 0.4rem; color: #9ca3af; }
+  .btn-ghost:hover { background: #1e1e28; color: #fff; }
+  .card { background: #121217; border: 1px solid #272732; border-radius: 0.75rem; padding: 0.75rem; }
+  .chip { padding: 0.15rem 0.5rem; border: 1px solid #272732; border-radius: 999px; color: #9ca3af; font-size: 10px; }
+}

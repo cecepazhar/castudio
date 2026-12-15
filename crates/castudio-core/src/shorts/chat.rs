@@ -141,6 +141,8 @@ fn system_prompt() -> String {
 pub struct ChatSession {
     pub id: String,
     pub episode_id: Option<String>,
+    #[serde(default)]
+    pub project_id: Option<String>,
     /// full OpenAI-style message list, tool calls included
     pub messages: Vec<Value>,
     pub updated_at: i64,
@@ -160,6 +162,8 @@ pub struct ChatReply {
     pub reply: String,
     pub actions: Vec<Action>,
     pub model: String,
+    /// the episode the tools last created or worked on, so the UI can open it
+    pub episode_id: Option<String>,
 }
 
 fn session_path(id: &str) -> Result<std::path::PathBuf, StudioError> {
@@ -215,7 +219,30 @@ fn summarize(v: &Value) -> String {
 }
 
 /// One user message: the model may call tools for up to 10 rounds, then answers.
+/// What the model should know about the project the user has open: the brief and its Bible.
+fn project_context(pid: &str) -> Option<String> {
+    let p = crate::project::get_project(pid).ok()?;
+    let mut s = format!(
+        "The user has project `{}` (\"{}\") open. New episodes belong to it: shorts_create gets project_id \"{}\" (it is added for you if you leave it out), and its brand kit and Bible apply.\n\
+         Project: {}. Audience: {}. Tone: {}. Language: {}.",
+        p.id, p.title, p.id, p.description, p.target_audience, p.default_tone, p.output_language
+    );
+    if let Ok(b) = crate::project::get_bible(pid) {
+        for (k, v) in [("Core facts", &b.core_facts), ("Key terms", &b.key_terms), ("Voice sample", &b.voice_sample), ("Guidelines", &b.guidelines), ("Stories", &b.stories)] {
+            if !v.trim().is_empty() {
+                s.push_str(&format!("\n{k}: {}", v.chars().take(1500).collect::<String>()));
+            }
+        }
+    }
+    Some(s)
+}
+
 pub fn send(session_id: Option<&str>, episode_id: Option<&str>, message: &str) -> Result<ChatReply, StudioError> {
+    send_in(session_id, episode_id, None, message)
+}
+
+/// One user message, with the project the user has open (if any).
+pub fn send_in(session_id: Option<&str>, episode_id: Option<&str>, project_id: Option<&str>, message: &str) -> Result<ChatReply, StudioError> {
     let (base, key, model) = provider()?;
     if base.is_empty() || model.is_empty() {
         return Err(StudioError::Validation("set the chat AI provider (base URL and model) in Shorts settings".into()));
@@ -230,7 +257,17 @@ pub fn send(session_id: Option<&str>, episode_id: Option<&str>, message: &str) -
             sess.episode_id = Some(e.into());
         }
     }
+    let project_id = project_id.filter(|p| !p.is_empty());
+    if let Some(p) = project_id {
+        if sess.project_id.as_deref() != Some(p) {
+            if let Some(ctx) = project_context(p) {
+                sess.messages.push(json!({ "role": "system", "content": ctx }));
+            }
+            sess.project_id = Some(p.into());
+        }
+    }
     sess.messages.push(json!({ "role": "user", "content": message }));
+    let mut touched: Option<String> = None;
     let mut actions = vec![];
     let mut reply = String::new();
     for _ in 0..MAX_ROUNDS {
@@ -247,12 +284,23 @@ pub fn send(session_id: Option<&str>, episode_id: Option<&str>, message: &str) -
         }
         for c in calls {
             let name = c["function"]["name"].as_str().unwrap_or_default().to_string();
-            let args: Value = c["function"]["arguments"].as_str().and_then(|s| serde_json::from_str(s).ok()).unwrap_or(json!({}));
+            let mut args: Value = c["function"]["arguments"].as_str().and_then(|s| serde_json::from_str(s).ok()).unwrap_or(json!({}));
+            // A new episode belongs to the project the user has open, so it shows up where they are looking.
+            if name == "shorts_create" {
+                if let (Some(p), Some(o)) = (project_id, args.as_object_mut()) {
+                    o.entry("project_id").or_insert(json!(p));
+                }
+            }
             let res = if HIDDEN.contains(&name.as_str()) {
                 Err(StudioError::Validation(format!("{name} is for the user only")))
             } else {
                 api::call(&name, args.clone())
             };
+            if let Ok(v) = &res {
+                if let Some(id) = v["episode"]["id"].as_str().or(args["id"].as_str()) {
+                    touched = Some(id.to_string());
+                }
+            }
             let (ok, content) = match &res {
                 Ok(v) => (true, v.to_string()),
                 Err(e) => (false, format!("ERROR: {e}")),
@@ -266,5 +314,5 @@ pub fn send(session_id: Option<&str>, episode_id: Option<&str>, message: &str) -
     }
     sess.updated_at = chrono::Utc::now().timestamp_millis();
     std::fs::write(session_path(&sess.id)?, serde_json::to_string(&sess)?)?;
-    Ok(ChatReply { session_id: sess.id, reply, actions, model })
+    Ok(ChatReply { session_id: sess.id, reply, actions, model, episode_id: touched })
 }

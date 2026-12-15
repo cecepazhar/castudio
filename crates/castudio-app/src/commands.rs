@@ -392,6 +392,24 @@ pub fn cmd_agent_settings_save(settings: castudio_core::shorts::chat::AgentSetti
     castudio_core::shorts::chat::save_agent_settings(&settings)
 }
 
+/// Splash: a boot step (text + percent) for the splash card.
+#[tauri::command]
+pub fn cmd_splash_step(app: tauri::AppHandle, text: String, pct: Option<f64>) {
+    crate::splash::step(&app, &text, pct);
+}
+
+/// Splash: the main window's UI is ready; it shows once the splash has been up long enough.
+#[tauri::command]
+pub fn cmd_splash_ready(app: tauri::AppHandle) {
+    crate::splash::ready(&app);
+}
+
+/// The installed version (Cargo workspace version, same as the RPM).
+#[tauri::command]
+pub fn cmd_app_version() -> String {
+    env!("CARGO_PKG_VERSION").to_string()
+}
+
 #[tauri::command]
 pub async fn cmd_ai_models(base_url: String, api_key: String) -> Result<Vec<castudio_core::shorts::chat::ModelInfo>, StudioError> {
     tokio::task::spawn_blocking(move || castudio_core::shorts::chat::models_at(&base_url, &api_key))
@@ -410,9 +428,10 @@ pub async fn cmd_agent_models() -> Result<Vec<String>, StudioError> {
 pub async fn cmd_shorts_chat(
     session_id: Option<String>,
     episode_id: Option<String>,
+    project_id: Option<String>,
     message: String,
 ) -> Result<castudio_core::shorts::chat::ChatReply, StudioError> {
-    tokio::task::spawn_blocking(move || castudio_core::shorts::chat::send(session_id.as_deref(), episode_id.as_deref(), &message))
+    tokio::task::spawn_blocking(move || castudio_core::shorts::chat::send_in(session_id.as_deref(), episode_id.as_deref(), project_id.as_deref(), &message))
         .await
         .map_err(|e| StudioError::Ai(e.to_string()))?
 }

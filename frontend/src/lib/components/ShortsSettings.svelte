@@ -5,7 +5,7 @@
     type BrandKit, type ShortsSettings, type AgentSettings,
   } from "$lib/shorts";
 
-  let { projectId, onClose }: { projectId?: string; onClose: () => void } = $props();
+  let { projectId, onClose, inline = false }: { projectId?: string; onClose: () => void; inline?: boolean } = $props();
 
   let tab = $state<"brand" | "voice" | "agent" | "connect" | "doctor">("brand");
   let brand = $state<BrandKit | null>(null);
@@ -45,11 +45,11 @@
   const curl = $derived(info ? `curl -s -X POST ${info.http_base}/call/shorts_list \\\n  -H "Authorization: Bearer ${info.http_token}" -H "Content-Type: application/json" -d '{}'` : "");
 </script>
 
-<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 text-xs">
-  <div class="bg-[#121217] border border-[#272732] rounded-xl w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden">
+<div class="text-xs {inline ? 'w-full' : 'fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4'}">
+  <div class="bg-[#121217] border border-[#272732] rounded-xl w-full max-w-3xl flex flex-col overflow-hidden {inline ? '' : 'max-h-[88vh]'}">
     <div class="px-5 py-3 border-b border-[#272732] flex items-center gap-2">
       <h3 class="font-bold text-white text-sm flex-1">Shorts Studio — Pengaturan</h3>
-      <button class="btn-ghost" onclick={onClose}>✕</button>
+      {#if !inline}<button class="btn-ghost" onclick={onClose} aria-label="Tutup">✕</button>{/if}
     </div>
     <div class="px-5 pt-2 flex gap-1 border-b border-[#272732]">
       {#each [["brand", "Brand kit"], ["voice", "Suara & kunci"], ["agent", "Chat AI"], ["connect", "Koneksi agent"], ["doctor", "Cek alat"]] as [k, l]}

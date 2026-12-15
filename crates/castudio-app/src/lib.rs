@@ -1,4 +1,5 @@
 mod commands;
+mod splash;
 mod window;
 
 use tauri::Builder;
@@ -16,6 +17,13 @@ pub fn run() {
     }
 
     builder
+        // splash.html loaded -> only now show the splash window, so it never flashes blank
+        .on_page_load(|webview, payload| {
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) && webview.label() == splash::LABEL {
+                use tauri::Manager;
+                splash::page_loaded(webview.app_handle());
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             // Window controls
             commands::window_minimize,
@@ -84,6 +92,9 @@ pub fn run() {
             commands::cmd_agent_settings_save,
             commands::cmd_agent_models,
             commands::cmd_ai_models,
+            commands::cmd_app_version,
+            commands::cmd_splash_step,
+            commands::cmd_splash_ready,
             commands::cmd_shorts_chat,
             commands::cmd_shorts_chat_transcript,
             commands::cmd_shorts_connect_info,
@@ -102,6 +113,10 @@ pub fn run() {
             tauri::async_runtime::block_on(async {
                 castudio_core::automation::init_automation_subsystem();
             });
+            // The main window starts hidden (tauri.conf.json); the splash shows it when the UI is ready.
+            if !splash::create(app) {
+                splash::show_main(app.handle());
+            }
             Ok(())
         })
         .run(tauri::generate_context!())

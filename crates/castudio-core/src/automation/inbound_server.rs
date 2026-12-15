@@ -247,13 +247,15 @@ struct ShortsChatBody {
     message: String,
     session_id: Option<String>,
     episode_id: Option<String>,
+    #[serde(default)]
+    project_id: Option<String>,
 }
 
 async fn shorts_chat_handler(headers: HeaderMap, Json(b): Json<ShortsChatBody>) -> impl IntoResponse {
     if !authorized(&headers) {
         return unauthorized();
     }
-    let res = tokio::task::spawn_blocking(move || crate::shorts::chat::send(b.session_id.as_deref(), b.episode_id.as_deref(), &b.message)).await;
+    let res = tokio::task::spawn_blocking(move || crate::shorts::chat::send_in(b.session_id.as_deref(), b.episode_id.as_deref(), b.project_id.as_deref(), &b.message)).await;
     match res {
         Ok(Ok(v)) => (StatusCode::OK, Json(serde_json::to_value(v).unwrap_or_default())),
         Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": e.to_string() }))),

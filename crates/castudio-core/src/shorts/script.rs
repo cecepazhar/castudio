@@ -54,6 +54,53 @@ pub fn extract_json(text: &str) -> Result<serde_json::Value, StudioError> {
     serde_json::from_str(&text[start..=end]).map_err(|e| StudioError::Ai(format!("AI reply is not valid JSON: {e}")))
 }
 
+/// What the "New episode" form needs, drafted from a one-line idea.
+#[derive(Debug, serde::Serialize, Deserialize)]
+pub struct Suggestion {
+    pub title: String,
+    pub topic: String,
+    pub style: super::Style,
+    pub lang: String,
+    pub duration: f32,
+}
+
+/// Turn a rough idea into a title, a fuller topic, a look and a length, using the project's Bible
+/// (facts, terms, voice) and brand kit when a project is given.
+pub fn suggest(idea: &str, project_id: Option<&str>) -> Result<Suggestion, StudioError> {
+    let b = get_brand(project_id)?;
+    let project = project_id.and_then(|p| crate::project::get_project(p).ok());
+    let about = project
+        .as_ref()
+        .map(|p| format!("Project: {} — {}. Audience: {}. Tone: {}. Language: {}.\n", p.title, p.description, p.target_audience, p.default_tone, p.output_language))
+        .unwrap_or_default();
+    let idea = if idea.trim().is_empty() { "(no idea given: propose a strong first short for this product)" } else { idea.trim() };
+    let prompt = format!(
+        "{about}Product: {name} — {tagline} ({domain}), made by {studio}.\n\
+         Idea from the user: {idea}\n\n\
+         Plan one vertical short. Looks: papercraft (paper diorama, calm, storytelling), pixelcore (pixel art, retro, games/tech), \
+         stickman (cartoon explainer, fast, fully automatic), isometric (isometric diorama explainer, fully automatic).\n\
+         Reply with JSON only: {{\"title\": \"catchy title, max 60 chars\", \"topic\": \"2-4 sentences: the story, the hook, the key points and the takeaway\", \"style\": \"papercraft|pixelcore|stickman|isometric\", \"lang\": \"id|en\", \"duration\": 30}}. \
+         Use the language of the idea for title and topic (Indonesian unless the idea is in English); duration 20-45 seconds.",
+        name = b.name,
+        tagline = b.tagline,
+        domain = b.domain,
+        studio = b.studio,
+    );
+    let res = generate_completion(GenerateAiRequest {
+        project_id: project_id.map(String::from),
+        document_id: None,
+        system_instruction: Some("You plan short-form videos. You answer with strict JSON only.".into()),
+        user_prompt: prompt,
+        temperature: Some(0.8),
+    })?;
+    let mut s: Suggestion = serde_json::from_value(extract_json(&res.text)?)?;
+    s.duration = s.duration.clamp(10.0, 90.0);
+    if s.lang != "en" {
+        s.lang = "id".into();
+    }
+    Ok(s)
+}
+
 pub fn generate(id: &str) -> Result<Episode, StudioError> {
     let mut ep = load(id)?;
     let res = generate_completion(GenerateAiRequest {

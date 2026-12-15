@@ -1,7 +1,7 @@
 <script lang="ts">
   import { chatSend, type ChatReply } from "$lib/shorts";
 
-  let { episodeId, onChanged, onClose }: { episodeId?: string; onChanged: () => void; onClose: () => void } = $props();
+  let { episodeId, projectId, onChanged, onClose }: { episodeId?: string; projectId?: string; onChanged: (episodeId?: string) => void; onClose: () => void } = $props();
 
   type Msg = { role: "user" | "assistant"; content: string; actions?: ChatReply["actions"]; model?: string };
   let sessionId = $state<string | undefined>(localStorage.getItem("shorts_chat_session") ?? undefined);
@@ -22,10 +22,10 @@
     msgs.push({ role: "user", content: m });
     sending = true;
     try {
-      const r = await chatSend(m, sessionId, episodeId);
+      const r = await chatSend(m, sessionId, episodeId, projectId);
       sessionId = r.session_id;
       msgs.push({ role: "assistant", content: r.reply, actions: r.actions, model: r.model });
-      if (r.actions.length) onChanged();
+      if (r.actions.length) onChanged(r.episode_id ?? undefined);
     } catch (e) {
       msgs.push({ role: "assistant", content: `⚠ ${e}` });
     } finally {
