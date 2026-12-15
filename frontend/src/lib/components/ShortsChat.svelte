@@ -56,7 +56,7 @@
         {#each ["Buat short papercraft 39 detik tentang kenapa kerja pakai suara hujan bikin fokus", "Tulis ulang naskah episode ini, lebih santai", "Buat suara dan finish videonya", "Siapkan judul, caption, tag dan cover"] as ex}
           <button class="block w-full text-left px-2 py-1.5 rounded-lg border border-[#272732] hover:border-[#8B5CF6] text-[#D1D5DB]" onclick={() => { text = ex; send(); }}>{ex}</button>
         {/each}
-        <p class="text-[10px]">Model diatur di ⚙ (mis. OpenCode Go). Persetujuan tetap lewat tombol Anda.</p>
+        <p class="text-[10px]">Model ikut Pengaturan AI (tombol AI di atas, mis. OpenCode Go). Persetujuan tetap lewat tombol Anda.</p>
       </div>
     {/if}
     {#each msgs as m}

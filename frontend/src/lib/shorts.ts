@@ -15,6 +15,7 @@ export interface Episode {
 }
 export interface EpisodeView {
   episode: Episode; stage: string; dir: string;
+  voice: { lines: number; ready: number; done: boolean };
   paths: { film?: string; output?: string; contact_sheet?: string; qa_report?: string; agent_brief?: string; scene?: string; scene_contact_sheet?: string };
 }
 export interface EpisodeSummary { id: string; title: string; style: Style; project_id: string | null; stage: string; job_state: string; updated_at: number; output: string | null }
@@ -79,6 +80,6 @@ export function postText(p: PlatformPost): string {
   return tags && !p.caption.includes(tags) ? `${p.caption.trim()}\n\n${tags}` : p.caption.trim();
 }
 
-export interface ModelInfo { id: string; name: string; chat: boolean; tools: boolean }
+export interface ModelInfo { id: string; name: string; chat: boolean; tools: boolean; efforts: string[] }
 /** Models at any OpenAI-compatible base URL; an empty key uses the saved main AI key. */
 export const aiModels = (base_url: string, api_key: string) => invoke<ModelInfo[]>("cmd_ai_models", { baseUrl: base_url, apiKey: api_key });

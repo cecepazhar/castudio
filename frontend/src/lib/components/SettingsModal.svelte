@@ -19,7 +19,9 @@
     base_url: "http://localhost:20128/v1",
     api_key: "",
     model: "gpt-4o",
+    reasoning_effort: "",
   });
+
 
   let saving = $state(false);
   let testing = $state(false);
@@ -36,6 +38,14 @@
     models.filter((m) => (showAll || m.chat) && (m.id + " " + m.name).toLowerCase().includes(modelFilter.toLowerCase()))
   );
 
+  const EFFORT_LABEL: Record<string, string> = { none: "Tanpa mikir", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "X-High", max: "Max" };
+  const current = $derived(models.find((m) => m.id === settings.model.trim()));
+  const efforts = $derived(current?.efforts ?? []);
+  // A model change drops an effort the new model does not offer.
+  $effect(() => {
+    if (current && settings.reasoning_effort && !efforts.includes(settings.reasoning_effort)) settings.reasoning_effort = "";
+  });
+
   function usePreset(url: string) {
     if (settings.base_url.trim() !== url) {
       settings.base_url = url;
@@ -44,15 +54,15 @@
     loadModels();
   }
 
-  async function loadModels() {
+  async function loadModels(quiet = false) {
     loadingModels = true;
     modelError = null;
     try {
       models = await aiModels(settings.base_url, settings.api_key);
-      if (!models.length) modelError = "Provider tidak mengembalikan daftar model.";
+      if (!models.length && !quiet) modelError = "Provider tidak mengembalikan daftar model.";
     } catch (e) {
       models = [];
-      modelError = `${e}`;
+      if (!quiet) modelError = `${e}`;
     } finally {
       loadingModels = false;
     }
@@ -61,7 +71,9 @@
   onMount(async () => {
     try {
       const s = await getAiSettings();
-      settings = s;
+      settings = { ...s, reasoning_effort: s.reasoning_effort ?? "" };
+      // Quietly load the model list so the effort choices for the saved model show up.
+      if (settings.base_url.trim()) loadModels(true);
     } catch (e) {
       console.error(e);
     }
@@ -160,7 +172,7 @@
         <div>
           <div class="flex items-center justify-between mb-1.5">
             <label for="ai-model-input" class="text-[#D1D5DB] font-medium">Model</label>
-            <button onclick={loadModels} disabled={loadingModels} class="text-[11px] text-[#A78BFA] hover:text-white disabled:opacity-50">
+            <button onclick={() => loadModels()} disabled={loadingModels} class="text-[11px] text-[#A78BFA] hover:text-white disabled:opacity-50">
               {loadingModels ? "Memuat..." : models.length ? "Muat ulang daftar" : "Ambil daftar model"}
             </button>
           </div>
@@ -203,6 +215,23 @@
             <span class="text-[10px] text-[#6B7280] mt-1 block">{models.filter((m) => m.chat).length} model bisa dipakai{models.some((m) => !m.chat) ? `, ${models.filter((m) => !m.chat).length} lainnya memakai API yang belum didukung` : ""}.</span>
           {/if}
         </div>
+
+        {#if efforts.length}
+          <div>
+            <span class="block text-[#D1D5DB] font-medium mb-1.5">Effort berpikir <span class="text-[#6B7280] font-normal">({current?.name})</span></span>
+            <div class="flex flex-wrap gap-1.5">
+              {#each ["", ...efforts] as e}
+                <button
+                  onclick={() => (settings.reasoning_effort = e)}
+                  class="px-2.5 py-1 rounded-lg border text-[11px] transition-colors {settings.reasoning_effort === e ? 'border-[#8B5CF6] bg-[#8B5CF6]/15 text-white' : 'border-[#272732] text-[#9CA3AF] hover:text-white'}"
+                >{e ? (EFFORT_LABEL[e] ?? e) : "Default"}</button>
+              {/each}
+            </div>
+            <span class="text-[10px] text-[#6B7280] mt-1 block">Lebih tinggi = jawaban lebih matang tapi lebih lambat & memakai lebih banyak kuota. Untuk naskah & caption, Low/Default biasanya cukup.</span>
+          </div>
+        {:else if settings.reasoning_effort}
+          <div class="text-[10px] text-[#6B7280]">Effort: {settings.reasoning_effort} <button class="text-[#A78BFA] hover:text-white" onclick={() => (settings.reasoning_effort = "")}>hapus</button></div>
+        {/if}
 
         {#if testResult}
           <div class="p-3 rounded-lg border text-[11px] {testSuccess ? 'bg-[#064E3B]/40 border-[#059669] text-[#34D399]' : 'bg-[#7F1D1D]/40 border-[#DC2626] text-[#F87171]'}">

@@ -8,6 +8,9 @@ pub struct AiSettings {
     pub base_url: String,
     pub api_key: String,
     pub model: String,
+    /// Sent as `reasoning_effort` when set (e.g. none/low/medium/high/max, whatever the model offers).
+    #[serde(default)]
+    pub reasoning_effort: String,
 }
 
 pub fn get_setting(key: &str) -> Result<Option<String>, StudioError> {
@@ -38,11 +41,13 @@ pub fn get_ai_settings() -> Result<AiSettings, StudioError> {
         .unwrap_or_else(|| "http://localhost:20128/v1".to_string());
     let api_key = get_setting("ai_api_key")?.unwrap_or_default();
     let model = get_setting("ai_model")?.unwrap_or_else(|| "gpt-4o".to_string());
+    let reasoning_effort = get_setting("ai_reasoning_effort")?.unwrap_or_default();
 
     Ok(AiSettings {
         base_url,
         api_key,
         model,
+        reasoning_effort,
     })
 }
 
@@ -50,5 +55,6 @@ pub fn save_ai_settings(settings: AiSettings) -> Result<(), StudioError> {
     save_setting("ai_base_url", &settings.base_url)?;
     save_setting("ai_api_key", &settings.api_key)?;
     save_setting("ai_model", &settings.model)?;
+    save_setting("ai_reasoning_effort", settings.reasoning_effort.trim())?;
     Ok(())
 }

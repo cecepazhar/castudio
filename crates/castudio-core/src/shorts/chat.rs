@@ -40,6 +40,11 @@ pub fn save_agent_settings(s: &AgentSettings) -> Result<(), StudioError> {
 }
 
 /// The provider the chat uses: its own settings, else the main AI provider.
+/// The reasoning effort for the chat: the main setting, but only while the chat uses the main model.
+fn effort(model: &str) -> String {
+    get_ai_settings().ok().filter(|m| m.model == model).map(|m| m.reasoning_effort.trim().to_string()).unwrap_or_default()
+}
+
 fn provider() -> Result<(String, String, String), StudioError> {
     let a = get_agent_settings(false)?;
     let main = get_ai_settings()?;
@@ -76,6 +81,8 @@ pub struct ModelInfo {
     pub name: String,
     pub chat: bool,
     pub tools: bool,
+    /// reasoning_effort values the model accepts; empty = no effort control
+    pub efforts: Vec<String>,
 }
 
 /// GET {base}/models. An empty key falls back to the saved main AI key.
@@ -94,7 +101,11 @@ pub fn models_at(base: &str, key: &str) -> Result<Vec<ModelInfo>, StudioError> {
                         _ => m["type"].as_str().map_or(true, |t| t == "chat"),
                     };
                     let tools = m["capabilities"]["tools"]["supported"].as_bool().unwrap_or(true);
-                    Some(ModelInfo { name: m["name"].as_str().unwrap_or(&id).to_string(), id, chat, tools })
+                    let efforts = m["capabilities"]["reasoning"]["effort"]
+                        .as_array()
+                        .map(|a| a.iter().filter_map(|e| e.as_str().map(String::from)).collect())
+                        .unwrap_or_default();
+                    Some(ModelInfo { name: m["name"].as_str().unwrap_or(&id).to_string(), id, chat, tools, efforts })
                 })
                 .collect()
         })
@@ -176,7 +187,11 @@ pub fn transcript(id: &str) -> Result<Vec<Value>, StudioError> {
 }
 
 fn complete(base: &str, key: &str, model: &str, session: &str, messages: &[Value]) -> Result<Value, StudioError> {
-    let body = json!({ "model": model, "messages": messages, "tools": tool_defs(), "tool_choice": "auto", "temperature": 0.3, "stream": false });
+    let mut body = json!({ "model": model, "messages": messages, "tools": tool_defs(), "tool_choice": "auto", "temperature": 0.3, "stream": false });
+    let e = effort(model);
+    if !e.is_empty() {
+        body["reasoning_effort"] = json!(e);
+    }
     let mut req = agent(180)
         .post(&format!("{base}/chat/completions"))
         .header("Content-Type", "application/json")

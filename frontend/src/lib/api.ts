@@ -60,6 +60,7 @@ export interface AiSettings {
   base_url: string;
   api_key: string;
   model: string;
+  reasoning_effort?: string;
 }
 
 export interface AiResponse {

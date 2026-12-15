@@ -21,23 +21,26 @@
     review: "Review akhir", approved: "Disetujui",
   };
   const TABS = [
-    { key: "script", label: "1 · Naskah" },
-    { key: "picture", label: "2 · Gambar" },
-    { key: "voice", label: "3 · Suara" },
-    { key: "finish", label: "4 · Hasil" },
-    { key: "publish", label: "5 · Publikasi" },
+    { key: "script", label: "Naskah" },
+    { key: "picture", label: "Gambar" },
+    { key: "voice", label: "Suara" },
+    { key: "finish", label: "Hasil" },
+    { key: "publish", label: "Publikasi" },
   ] as const;
+  type Tab = (typeof TABS)[number]["key"];
+  type Next = { tab: Tab; text: string; label?: string; run?: () => unknown };
 
   let list = $state<EpisodeSummary[]>([]);
   let sel = $state<EpisodeView | null>(null);
-  let tab = $state<(typeof TABS)[number]["key"]>("script");
+  let tab = $state<Tab>("script");
   let job = $state<JobView | null>(null);
   let busy = $state("");
   let err = $state("");
   let note = $state("");
   let showNew = $state(false);
   let showSettings = $state(false);
-  let showChat = $state(true);
+  // On a narrow window the chat starts folded so the episode itself keeps room; it opens from the side tab.
+  let showChat = $state(typeof window === "undefined" || window.innerWidth >= 1280);
   let bust = $state(Date.now());
   let draft = $state({ title: "", topic: "", style: "papercraft" as Style, lang: "id", duration: 39 });
   let beats = $state<Beat[]>([]);
@@ -56,14 +59,31 @@
   }
 
   async function open(id: string) {
-    err = ""; note = ""; brief = null; stills = []; qa = null; pack = null;
-    sel = await shorts.get(id);
-    beats = structuredClone($state.snapshot(sel.episode.beats));
-    dirty = false;
-    bust = Date.now();
-    await loadSide();
-    job = await shorts.job(id);
-    if (job.job.state === "running") poll();
+    if (dirty && sel && sel.episode.id !== id && !confirm("Naskah episode ini belum disimpan. Buang perubahan?")) return;
+    err = ""; note = ""; brief = null; stills = []; qa = null; pack = null; job = null;
+    if (timer) { clearInterval(timer); timer = null; }
+    try {
+      sel = await shorts.get(id);
+      beats = structuredClone($state.snapshot(sel.episode.beats));
+      dirty = false;
+      bust = Date.now();
+      await loadSide();
+      job = await shorts.job(id);
+      if (job.job.state === "running") poll();
+      tab = next?.tab ?? "script";
+    } catch (e) { err = String(e); }
+  }
+
+  /** Go to the step that needs doing now, with a short note on what just happened. */
+  function advance(done?: string) {
+    if (done) note = done; // the banner says what comes next
+    if (next) tab = next.tab;
+  }
+
+  async function goTab(t: Tab) {
+    if (t === tab) return;
+    if (tab === "script" && dirty) await saveBeats();
+    tab = t;
   }
 
   async function loadSide() {
@@ -89,13 +109,21 @@
       job = await shorts.job(sel.episode.id);
       if (job.job.state !== "running") {
         clearInterval(timer!); timer = null;
-        if (job.job.state === "failed") err = job.job.message;
-        else note = `${job.job.kind} selesai`;
         await reload();
+        if (job.job.state === "failed") { err = job.job.message || `${JOB_LABEL[job.job.kind] ?? job.job.kind} gagal — lihat log.`; return; }
+        const label = JOB_LABEL[job.job.kind] ?? job.job.kind;
+        // A voice line that does not fit its beat needs the user's eye on the Suara tab before moving on.
+        if (job.job.kind === "voice" && job.result?.all_fit === false) {
+          tab = "voice";
+          err = "Ada baris suara yang terlalu panjang untuk beat-nya. Perpendek baris atau lebarkan beat, lalu klik ulang.";
+          return;
+        }
+        advance(`✓ ${label} selesai.`);
       }
     }, 1500);
   }
   onDestroy(() => timer && clearInterval(timer));
+  const JOB_LABEL: Record<string, string> = { scene: "Adegan", voice: "Suara", build: "Build video", finish: "Finishing", "publish-pack": "Paket publikasi" };
 
   async function act<T>(label: string, f: () => Promise<T>): Promise<T | undefined> {
     busy = label; err = ""; note = "";
@@ -114,12 +142,14 @@
 
   async function saveBeats() {
     if (!sel) return;
+    const had = sel.episode.approvals.script;
     const v = await act("Menyimpan naskah", () => shorts.update(sel!.episode.id, { beats: $state.snapshot(beats) as Beat[] }));
-    if (v) { sel = v; dirty = false; note = "Naskah disimpan. Persetujuan naskah perlu diberikan lagi."; }
+    if (v) { sel = v; dirty = false; note = had && !v.episode.approvals.script ? "Naskah disimpan. Karena naskah berubah, setujui lagi sebelum lanjut." : "Naskah disimpan."; }
   }
 
   async function genScript() {
     if (!sel) return;
+    if (beats.length && !confirm("AI akan menulis ulang semua beat dan persetujuan naskah dibatalkan. Lanjut?")) return;
     const v = await act("AI menulis naskah", () => shorts.script(sel!.episode.id));
     if (v) { sel = v; beats = structuredClone($state.snapshot(v.episode.beats)); dirty = false; }
   }
@@ -127,8 +157,13 @@
   async function approve(stage: string, value = true) {
     if (!sel) return;
     if (stage === "script" && dirty) await saveBeats();
+    if (stage === "script" && dirty) return; // save failed: the error is already shown
     const v = await act("Menyimpan persetujuan", () => shorts.approve(sel!.episode.id, stage, value));
-    if (v) { sel = v; await refreshList(); }
+    if (!v) return;
+    sel = v;
+    await refreshList();
+    if (!value) { note = "Persetujuan dibatalkan."; return; }
+    advance(stage === "script" ? "✓ Naskah disetujui." : stage === "stills" ? "✓ Still disetujui." : "✓ Final disetujui.");
   }
 
   async function saveEpisode(patch: Record<string, unknown>) {
@@ -147,7 +182,13 @@
   async function makeBrief() {
     if (!sel) return;
     const b = await act("Menulis brief agent", () => shorts.brief(sel!.episode.id));
-    if (b) { brief = b; await reload(); }
+    if (b) { brief = b; await reload(); tab = "picture"; note = "Brief siap. Salin prompt di bawah ke Claude Code atau Hermes."; }
+  }
+
+  async function checkFilm() {
+    await reload();
+    if (sel?.paths.film) advance("✓ render/film.mp4 ditemukan.");
+    else note = "render/film.mp4 belum ada. Agent masih bekerja?";
   }
 
   async function takeStills() {
@@ -186,12 +227,46 @@
   const ep = $derived(sel?.episode);
   const running = $derived(job?.job.state === "running");
   const isEngine = $derived(ep ? ep.style === "stickman" || ep.style === "isometric" : false);
+  const voiceDone = $derived(!!sel && (isEngine ? !!sel.paths.film : sel.voice.done));
+  const pictureDone = $derived(!!sel?.paths.film);
+  function stepDone(t: Tab): boolean {
+    if (!sel || !ep) return false;
+    return t === "script" ? ep.approvals.script : t === "picture" ? pictureDone : t === "voice" ? voiceDone : t === "finish" ? ep.approvals.final : !!pack;
+  }
+  function stepLock(t: Tab): string {
+    if (!sel || !ep) return "";
+    if ((t === "picture" || t === "voice") && !ep.approvals.script) return "Setujui naskah dulu";
+    if (t === "finish" && !sel.paths.film) return "Butuh gambar (render/film.mp4) dulu";
+    if (t === "publish" && !sel.paths.output) return "Selesaikan video dulu";
+    return "";
+  }
+
+  // The one thing to do now. Drives the banner, auto-advance after approvals and finished jobs, and the tab an episode opens on.
+  const next: Next | null = $derived.by(() => {
+    if (!sel || !ep) return null;
+    const id = ep.id;
+    if (!ep.beats.length) return { tab: "script", text: "Tulis naskah: biarkan AI menulis, atau tambah beat sendiri.", label: "✨ Tulis naskah dengan AI", run: genScript };
+    if (!ep.approvals.script) return { tab: "script", text: "Periksa naskah, ubah bila perlu, lalu setujui.", label: "✓ Setujui naskah", run: () => approve("script") };
+    if (isEngine) {
+      if (!sel.paths.scene) return { tab: "picture", text: "Biarkan AI menyusun adegan stickman dari naskah.", label: "✨ Buat adegan", run: () => startJob("Membuat adegan", () => shorts.scene(id)) };
+      if (!sel.paths.film) return { tab: "picture", text: "Adegan siap. Build membuat suara + video sekaligus.", label: "▶ Build video", run: () => startJob("Build", () => shorts.build(id)) };
+    } else {
+      if (!sel.paths.film && !sel.paths.agent_brief) return { tab: "picture", text: "Buat brief, lalu tempel prompt-nya ke Claude Code atau Hermes untuk membangun adegan.", label: "Buat brief agent", run: makeBrief };
+      if (!sel.voice.done) return { tab: "voice", text: sel.paths.film ? "Gambar siap. Sekarang buat suara." : "Sambil agent membangun gambar, buat suaranya.", label: "🎙 Buat suara", run: () => startJob("Membuat suara", () => shorts.voice(id)) };
+      if (!sel.paths.film) return { tab: "picture", text: "Suara siap. Menunggu agent menaruh render/film.mp4.", label: "Cek lagi", run: checkFilm };
+    }
+    if (!sel.paths.output) return { tab: "finish", text: "Gabungkan gambar, suara, caption & end card lalu cek kualitas.", label: "▶ Finish", run: () => startJob("Finishing", () => shorts.finish(id)) };
+    if (!ep.approvals.final) return { tab: "finish", text: "Tonton hasilnya. Kalau sudah pas, setujui final.", label: "✓ Setujui final", run: () => approve("final") };
+    if (!pack) return { tab: "publish", text: "Buat judul, caption, tag & cover untuk tiap platform.", label: "✨ Buat paket publikasi", run: () => startJob("Menulis paket publikasi", () => shorts.packMake(id)) };
+    return { tab: "publish", text: "Siap terbit: salin caption & unduh file, atau antrikan push ke sosmed." };
+  });
+
   const totalWords = $derived(beats.reduce((n, b) => n + (b.vo.trim() ? b.vo.trim().split(/\s+/).length : 0), 0));
 </script>
 
 <div class="h-full flex min-h-0 text-xs">
   <!-- Episodes -->
-  <aside class="w-60 shrink-0 border-r border-[#272732] flex flex-col min-h-0">
+  <aside class="w-52 xl:w-60 shrink-0 border-r border-[#272732] flex flex-col min-h-0">
     <div class="p-3 border-b border-[#272732] flex items-center gap-2">
       <div class="font-bold text-white text-sm flex-1">Shorts Studio</div>
       <button class="p-1.5 rounded hover:bg-[#1E1E28] text-[#9CA3AF] hover:text-white" title="Brand kit, suara & koneksi agent" onclick={() => (showSettings = true)}>⚙</button>
@@ -230,7 +305,7 @@
   </aside>
 
   <!-- Episode -->
-  <section class="flex-1 min-w-0 flex flex-col min-h-0">
+  <section class="flex-1 min-w-[380px] flex flex-col min-h-0">
     {#if !sel || !ep}
       <div class="m-auto text-center text-[#6B7280] max-w-sm space-y-2">
         <div class="text-white text-sm font-semibold">Pilih atau buat episode</div>
@@ -247,15 +322,30 @@
           <button class="btn-ghost" title="Pindahkan ke trash" onclick={async () => { if (confirm(`Pindahkan "${ep.title}" ke trash?`)) { await act("Menghapus", () => shorts.del(ep.id)); sel = null; refreshList(); } }}>🗑</button>
         </div>
         <div class="flex gap-1">
-          {#each TABS as t}
-            <button class="px-3 py-1.5 rounded-lg {tab === t.key ? 'bg-[#18181F] text-white font-semibold' : 'text-[#9CA3AF] hover:text-white'}" onclick={() => (tab = t.key)}>{t.label}</button>
-          {/each}
-          <div class="flex-1"></div>
-          {#each [["script", "Naskah"], ["stills", "Still"], ["final", "Final"]] as [k, l]}
-            <span class="chip {ep.approvals[k as 'script'] ? 'text-emerald-300 border-emerald-700' : ''}">{ep.approvals[k as 'script'] ? "✓" : "○"} {l}</span>
+          {#each TABS as t, i}
+            {@const done = stepDone(t.key)}
+            {@const lock = stepLock(t.key)}
+            {#if i}<span class="self-center text-[#374151]">›</span>{/if}
+            <button
+              title={lock || (done ? "Selesai" : "")}
+              class="px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 {tab === t.key ? 'bg-[#18181F] text-white font-semibold ring-1 ring-[#8B5CF6]/60' : lock ? 'text-[#4B5563] hover:text-[#9CA3AF]' : 'text-[#9CA3AF] hover:text-white'}"
+              onclick={() => goTab(t.key)}
+            >
+              <span class="w-4 h-4 rounded-full grid place-items-center text-[9px] {done ? 'bg-emerald-500/20 text-emerald-300' : next?.tab === t.key ? 'bg-[#8B5CF6] text-white' : 'border border-[#374151]'}">{done ? "✓" : lock ? "🔒" : i + 1}</span>
+              {t.label}
+            </button>
           {/each}
         </div>
       </div>
+
+      {#if next && !running && !busy}
+        <div class="mx-4 mt-3 px-3 py-2 rounded-xl border border-[#8B5CF6]/40 bg-[#8B5CF6]/10 flex items-center gap-3">
+          <span class="text-[10px] uppercase tracking-wide text-[#A78BFA] font-semibold shrink-0">Langkah berikutnya</span>
+          <span class="flex-1 text-[#E5E7EB]">{next.text}</span>
+          {#if next.tab !== tab}<button class="btn-ghost shrink-0" onclick={() => goTab(next!.tab)}>Buka tab {TABS.find((t) => t.key === next!.tab)?.label} →</button>{/if}
+          {#if next.run}<button class="btn-primary shrink-0" onclick={async () => { await goTab(next!.tab); next!.run!(); }}>{next.label}</button>{/if}
+        </div>
+      {/if}
 
       {#if busy || running || err || note}
         <div class="px-4 py-2 border-b border-[#272732] space-y-1">
@@ -265,7 +355,7 @@
             <pre class="log">{job?.log_tail}</pre>
           {/if}
           {#if err}<div class="text-[#F87171] whitespace-pre-wrap">{err}</div>{/if}
-          {#if note}<div class="text-[#34D399]">{note}</div>{/if}
+          {#if note}<div class="text-[#34D399] flex gap-2"><span class="flex-1">{note}</span><button class="text-[#6B7280] hover:text-white" onclick={() => (note = "")}>✕</button></div>{/if}
         </div>
       {/if}
 
@@ -280,12 +370,12 @@
           <textarea class="inp h-14" placeholder="Topik / cerita" value={ep.topic} onchange={(e) => saveEpisode({ topic: (e.target as HTMLTextAreaElement).value })}></textarea>
           <div class="space-y-2">
             {#each beats as b, i}
-              <div class="card grid grid-cols-[70px_1fr_1fr] gap-2">
+              <div class="card grid grid-cols-[88px_1fr_1fr] gap-2">
                 <div class="space-y-1">
                   <input class="inp" bind:value={b.id} oninput={() => (dirty = true)} />
-                  <input class="inp" type="number" step="0.1" bind:value={b.start} oninput={() => (dirty = true)} title="mulai (detik)" />
-                  <input class="inp" type="number" step="0.1" bind:value={b.end} oninput={() => (dirty = true)} title="selesai (detik)" />
-                  <button class="text-[10px] text-[#6B7280] hover:text-[#F87171]" onclick={() => { beats.splice(i, 1); dirty = true; }}>hapus</button>
+                  <label class="num" title="mulai (detik)"><span>mulai</span><input class="inp" type="number" step="0.1" min="0" bind:value={b.start} oninput={() => (dirty = true)} /></label>
+                  <label class="num" title="selesai (detik)"><span>selesai</span><input class="inp" type="number" step="0.1" min="0" bind:value={b.end} oninput={() => (dirty = true)} /></label>
+                  <button class="text-[10px] text-[#6B7280] hover:text-[#F87171]" onclick={() => { if (confirm(`Hapus beat ${b.id}?`)) { beats.splice(i, 1); dirty = true; } }}>hapus</button>
                 </div>
                 <div class="space-y-1">
                   <span class="lbl">Voice-over</span>
@@ -301,12 +391,13 @@
             {/each}
           </div>
           <div class="card flex items-center gap-3">
-            <div class="flex-1 text-[#D1D5DB]">Setelah naskah pas, setujui supaya gambar & suara bisa dibuat.</div>
-            {#if ep.approvals.script}
-              <span class="text-emerald-300">✓ Naskah disetujui</span>
-              <button class="btn-ghost" onclick={() => approve("script", false)}>Batalkan</button>
+            {#if ep.approvals.script && !dirty}
+              <div class="flex-1 text-emerald-300">✓ Naskah disetujui. Mengubah beat akan membatalkan persetujuan.</div>
+              <button class="btn-ghost" onclick={() => approve("script", false)}>Batalkan persetujuan</button>
+              <button class="btn-primary" onclick={() => goTab("picture")}>Lanjut ke Gambar →</button>
             {:else}
-              <button class="btn-primary" disabled={!beats.length} onclick={() => approve("script")}>✓ Setujui naskah</button>
+              <div class="flex-1 text-[#D1D5DB]">{dirty ? "Ada perubahan belum disimpan. Setujui akan menyimpan sekaligus." : "Setelah naskah pas, setujui supaya gambar & suara bisa dibuat."}</div>
+              <button class="btn-primary" disabled={!beats.length || !!busy} onclick={() => approve("script")}>✓ Setujui &amp; lanjut</button>
             {/if}
           </div>
 
@@ -331,7 +422,7 @@
               <div class="flex gap-2">
                 <button class="btn-primary" onclick={makeBrief}>Buat brief agent</button>
                 <button class="btn" onclick={() => reveal(sel!.dir)}>Buka folder</button>
-                <button class="btn" onclick={reload}>Cek render/film.mp4</button>
+                <button class="btn" onclick={checkFilm}>Cek render/film.mp4</button>
               </div>
               {#if brief}
                 <div class="bg-[#0A0A0C] border border-[#272732] rounded-lg p-2 font-mono text-[11px] text-[#C4B5FD] select-text">{brief.prompt}</div>
@@ -350,7 +441,10 @@
           {#if stills.length}
             <div class="card space-y-2">
               <div class="flex gap-2 overflow-x-auto">{#each stills as s}<img class="h-48 rounded border border-[#272732]" src={fileUrl(s, bust)} alt="still" />{/each}</div>
-              {#if ep.approvals.stills}<span class="text-emerald-300">✓ Still disetujui</span>{:else}<button class="btn-primary" onclick={() => approve("stills")}>✓ Setujui still</button>{/if}
+              <div class="flex items-center gap-2">
+                <span class="flex-1 text-[#6B7280]">Opsional: cek tiap beat sebelum lanjut.</span>
+                {#if ep.approvals.stills}<span class="text-emerald-300">✓ Still disetujui</span>{:else}<button class="btn-primary" onclick={() => approve("stills")}>✓ Setujui still &amp; lanjut</button>{/if}
+              </div>
             </div>
           {/if}
 
@@ -387,8 +481,8 @@
             <div class="card text-[#9CA3AF]">Untuk stickman/isometric, suara dibuat saat <b>Build</b> (tab Gambar); timing adegan mengikuti suara.</div>
           {:else}
             <div class="flex gap-2">
-              <button class="btn-primary" disabled={running || !ep.approvals.script} onclick={() => startJob("Membuat suara", () => shorts.voice(ep.id))}>🎙 Buat suara</button>
-              <span class="text-[#6B7280] self-center">Baris yang tidak berubah dipakai ulang (kredit tidak terpakai dua kali).</span>
+              <button class="btn-primary" disabled={running || !ep.approvals.script} onclick={() => startJob("Membuat suara", () => shorts.voice(ep.id))}>🎙 {sel.voice.ready ? "Buat ulang suara" : "Buat suara"}</button>
+              <span class="self-center {sel.voice.done ? 'text-emerald-300' : 'text-[#6B7280]'}">{sel.voice.lines ? `${sel.voice.ready}/${sel.voice.lines} baris siap. ` : ""}Baris yang tidak berubah dipakai ulang (kredit tidak terpakai dua kali).</span>
             </div>
             {#if job?.result?.lines && job.job.kind === "voice"}
               <div class="card space-y-1">
@@ -430,8 +524,8 @@
                 {#if sel.paths.contact_sheet}<img class="rounded-lg border border-[#272732] w-full" src={fileUrl(sel.paths.contact_sheet, bust)} alt="contact sheet" />{/if}
                 <div class="flex gap-2">
                   <button class="btn" onclick={() => download(sel!.paths.output, `${ep.id}.mp4`)}>⬇ Download MP4</button>
-                  {#if ep.approvals.final}<span class="text-emerald-300 self-center">✓ Final disetujui</span>
-                  {:else}<button class="btn-primary" onclick={() => approve("final")}>✓ Setujui final</button>{/if}
+                  {#if ep.approvals.final}<span class="text-emerald-300 self-center">✓ Final disetujui</span><button class="btn-primary" onclick={() => goTab("publish")}>Lanjut ke Publikasi →</button>
+                  {:else}<button class="btn-primary" onclick={() => approve("final")}>✓ Setujui final &amp; lanjut</button>{/if}
                 </div>
               </div>
             </div>
@@ -517,6 +611,10 @@
   :global(.btn-ghost) { padding: 0.25rem 0.5rem; border-radius: 0.4rem; color: #9ca3af; }
   :global(.btn-ghost:hover) { background: #1e1e28; color: #fff; }
   :global(.card) { background: #121217; border: 1px solid #272732; border-radius: 0.75rem; padding: 0.75rem; }
+  .num { display: flex; flex-direction: column; }
+  .num span { font-size: 9px; color: #6b7280; }
+  .num input { padding-right: 0.3rem; font-variant-numeric: tabular-nums; }
+  .num input::-webkit-inner-spin-button { opacity: 0.4; }
   :global(.chip) { padding: 0.15rem 0.5rem; border: 1px solid #272732; border-radius: 999px; color: #9ca3af; font-size: 10px; }
   .log { max-height: 7rem; overflow-y: auto; font-size: 10px; color: #9ca3af; white-space: pre-wrap; background: #0a0a0c; border-radius: 0.4rem; padding: 0.4rem; }
 </style>

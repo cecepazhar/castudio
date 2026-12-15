@@ -256,7 +256,10 @@
   </div>
 
   <!-- Global Floating Smart Card AI Assistant -->
-  <FloatingAiCard />
+  {#if !page.url.pathname.startsWith("/shorts")}
+    <!-- Shorts Studio has its own AI panel; the floating button would cover its message box -->
+    <FloatingAiCard />
+  {/if}
 
   <!-- Global Settings Modal -->
   <SettingsModal

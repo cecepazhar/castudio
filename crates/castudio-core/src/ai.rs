@@ -90,7 +90,7 @@ pub fn generate_completion(req: GenerateAiRequest) -> Result<GenerateAiResponse,
 
     let scrubbed_user_prompt = scrub_pii(&req.user_prompt);
 
-    let payload = serde_json::json!({
+    let mut payload = serde_json::json!({
         "model": settings.model,
         "messages": [
             { "role": "system", "content": system_text },
@@ -99,6 +99,9 @@ pub fn generate_completion(req: GenerateAiRequest) -> Result<GenerateAiResponse,
         "temperature": req.temperature.unwrap_or(0.7),
         "stream": false
     });
+    if !settings.reasoning_effort.trim().is_empty() {
+        payload["reasoning_effort"] = serde_json::json!(settings.reasoning_effort.trim());
+    }
 
     let url = format!("{base_url}/chat/completions");
     let start = Instant::now();

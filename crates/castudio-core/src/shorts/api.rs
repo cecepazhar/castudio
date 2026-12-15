@@ -77,9 +77,14 @@ pub fn episode_view(id: &str) -> Result<Value, StudioError> {
         let x = dir.join(f);
         x.exists().then(|| x.to_string_lossy().to_string())
     };
+    // Voice lines on disk: one vo/<beat>.wav per spoken beat, or one vo/full.wav.
+    let spoken: Vec<&str> = ep.beats.iter().filter(|b| !b.vo.trim().is_empty()).map(|b| b.id.as_str()).collect();
+    let full = dir.join("vo/full.wav").exists();
+    let have = spoken.iter().filter(|b| full || dir.join("vo").join(format!("{b}.wav")).exists()).count();
     Ok(json!({
         "episode": ep,
         "stage": stage(&ep),
+        "voice": { "lines": spoken.len(), "ready": have, "done": ep.voice.provider == "none" || (!spoken.is_empty() && have == spoken.len()) },
         "dir": dir,
         "paths": {
             "film": p("render/film.mp4"),
