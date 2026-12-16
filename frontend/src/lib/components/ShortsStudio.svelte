@@ -219,8 +219,12 @@
 
   async function download(src: string | undefined | null, name: string) {
     if (!src) return;
-    const dest = await saveDialog({ defaultPath: name });
-    if (dest) await act("Menyimpan file", () => exportFile(src, dest)).then(() => (note = `Tersimpan: ${dest}`));
+    try {
+      const dest = await saveDialog({ defaultPath: name });
+      if (dest) await act("Menyimpan file", () => exportFile(src, dest)).then(() => (note = `Tersimpan: ${dest}`));
+    } catch (e) {
+      err = `Dialog simpan gagal: ${e}`;
+    }
   }
 
   async function savePack() {
