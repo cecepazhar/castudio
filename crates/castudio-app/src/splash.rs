@@ -43,8 +43,15 @@ fn encode(s: &str) -> String {
         .collect()
 }
 
+/// Mobile has no secondary windows (and no maximize/always-on-top builder APIs): no splash.
+#[cfg(mobile)]
+pub fn create(_app: &tauri::App) -> bool {
+    false
+}
+
 /// Make the splash window (hidden until its page has loaded) and start the min/max timer.
 /// Returns false when it could not be made; the caller then shows the main window itself.
+#[cfg(desktop)]
 pub fn create(app: &tauri::App) -> bool {
     let handle = app.handle().clone();
     app.manage(SplashState::default());

@@ -21,8 +21,9 @@ serde_json.workspace = true
 chrono.workspace = true
 tokio.workspace = true
 parking_lot.workspace = true
-
-[target.'cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))'.dependencies]
+# Save dialog and file writing are needed on Android too (Shorts export).
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
+
+[target.'cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))'.dependencies]
 tauri-plugin-process = "2"
