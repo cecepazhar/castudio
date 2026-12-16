@@ -461,11 +461,29 @@ pub fn cmd_shorts_connect_info() -> Result<serde_json::Value, StudioError> {
 
 /// Copy a finished file (video, cover, publish.md) to where the user chose.
 #[tauri::command]
-pub fn cmd_shorts_export_file(src: String, dest: String) -> Result<(), StudioError> {
+pub fn cmd_shorts_export_file<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    src: String,
+    dest: String,
+) -> Result<(), StudioError> {
     let root = castudio_core::shorts::shorts_root();
     let src = std::path::PathBuf::from(src);
     if !src.starts_with(&root) {
         return Err(StudioError::Validation("only files inside the Shorts folder can be exported".into()));
+    }
+    // Android's save dialog returns a `content://` URI that std::fs cannot open;
+    // the fs plugin resolves it to a writable file descriptor.
+    if dest.starts_with("content://") {
+        use tauri_plugin_fs::{FsExt, OpenOptions};
+        let url = tauri::Url::parse(&dest)
+            .map_err(|e| StudioError::Validation(format!("invalid save location: {e}")))?;
+        let mut opts = OpenOptions::new();
+        opts.write(true).truncate(true).create(true);
+        let mut out = app.fs().open(url, opts)?;
+        let mut input = std::fs::File::open(&src)?;
+        std::io::copy(&mut input, &mut out)?;
+        out.sync_all()?;
+        return Ok(());
     }
     std::fs::copy(&src, &dest)?;
     Ok(())
