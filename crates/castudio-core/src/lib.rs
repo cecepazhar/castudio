@@ -2,6 +2,7 @@ pub mod ai;
 pub mod automation;
 pub mod db;
 pub mod document;
+pub mod ebook;
 pub mod error;
 pub mod export;
 pub mod paths;

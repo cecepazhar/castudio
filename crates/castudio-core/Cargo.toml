@@ -13,7 +13,7 @@ path = "src/lib.rs"
 [dependencies]
 thiserror.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["preserve_order"] }
 directories.workspace = true
 chrono.workspace = true
 uuid.workspace = true

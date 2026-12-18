@@ -1,6 +1,7 @@
 <script lang="ts">
   import {
-    listDocuments,
+    ebookChapters,
+    ebookMoveChapter,
     createDocument,
     generateEbookOutline,
     exportEpub,
@@ -9,6 +10,7 @@
     type Document,
   } from "$lib/api";
   import ContentBuilder from "./ContentBuilder.svelte";
+  import EbookPublish from "./EbookPublish.svelte";
 
   interface Props {
     projectId: string;
@@ -23,6 +25,7 @@
   let generatingOutline = $state(false);
   let generatedOutlineText = $state<string | null>(null);
   let exportStatus = $state<string | null>(null);
+  let showPublish = $state(false);
 
   $effect(() => {
     if (projectId) {
@@ -30,15 +33,23 @@
     }
   });
 
+  // Chapters come back in book order (not by last edit), so the numbers match the published book.
   async function loadChapters() {
     try {
-      const docs = await listDocuments(projectId);
-      chapters = docs.filter((d) => d.doc_type === "ebook");
+      chapters = await ebookChapters(projectId);
       if (chapters.length > 0 && !activeChapter) {
         activeChapter = chapters[0];
       }
     } catch (e) {
       console.error(e);
+    }
+  }
+
+  async function moveChapter(ch: Document, delta: number) {
+    try {
+      chapters = await ebookMoveChapter(projectId, ch.id, delta);
+    } catch (e: any) {
+      alert(`Gagal memindah bab: ${e}`);
     }
   }
 
@@ -106,13 +117,19 @@
     <!-- Chapter List -->
     <div class="flex-1 overflow-y-auto p-2 space-y-1">
       {#each chapters as ch, i}
-        <button
-          onclick={() => (activeChapter = ch)}
-          class="w-full text-left p-2.5 rounded-lg text-xs transition-all flex items-center justify-between {activeChapter?.id === ch.id ? 'bg-[#8B5CF6]/20 border border-[#8B5CF6]/50 text-white font-semibold' : 'text-[#9CA3AF] hover:bg-[#18181F] hover:text-white'}"
-        >
-          <span class="truncate">#{i + 1} {ch.title}</span>
-          <span class="text-[10px] text-[#6B7280]">{ch.word_count} kata</span>
-        </button>
+        <div class="flex items-stretch gap-1">
+          <button
+            onclick={() => { activeChapter = ch; showPublish = false; }}
+            class="flex-1 min-w-0 text-left p-2.5 rounded-lg text-xs transition-all flex items-center justify-between {activeChapter?.id === ch.id && !showPublish ? 'bg-[#8B5CF6]/20 border border-[#8B5CF6]/50 text-white font-semibold' : 'text-[#9CA3AF] hover:bg-[#18181F] hover:text-white'}"
+          >
+            <span class="truncate">#{i + 1} {ch.title}</span>
+            <span class="text-[10px] text-[#6B7280] ml-2 shrink-0">{ch.word_count} kata</span>
+          </button>
+          <div class="flex flex-col justify-center text-[9px] leading-none text-[#6B7280]">
+            <button onclick={() => moveChapter(ch, -1)} disabled={i === 0} class="px-1 py-0.5 hover:text-white disabled:opacity-20" title="Naik">▲</button>
+            <button onclick={() => moveChapter(ch, 1)} disabled={i === chapters.length - 1} class="px-1 py-0.5 hover:text-white disabled:opacity-20" title="Turun">▼</button>
+          </div>
+        </div>
       {/each}
 
       {#if chapters.length === 0}
@@ -122,10 +139,21 @@
       {/if}
     </div>
 
-    <!-- Book Export Strip -->
+    <!-- Publish via fathbook -->
+    <div class="p-3 border-t border-[#272732] bg-[#0A0A0C]">
+      <button
+        onclick={() => (showPublish = !showPublish)}
+        class="w-full p-2 rounded-lg text-xs font-bold border transition-all {showPublish ? 'bg-[#8B5CF6] text-white border-[#8B5CF6]' : 'bg-[#8B5CF6]/20 text-[#A78BFA] border-[#8B5CF6]/40 hover:bg-[#8B5CF6]/30'}"
+        title="Terbitkan seluruh bab sebagai buku A5 lewat mesin fathbook"
+      >
+        📖 Terbitkan Buku (fathbook)
+      </button>
+    </div>
+
+    <!-- Single-chapter export -->
     {#if activeChapter}
       <div class="p-3 border-t border-[#272732] bg-[#0A0A0C] space-y-2">
-        <span class="text-[10px] font-bold text-[#6B7280] uppercase block">Ekspor E-Book:</span>
+        <span class="text-[10px] font-bold text-[#6B7280] uppercase block">Ekspor bab aktif:</span>
         <div class="grid grid-cols-3 gap-1.5 text-[11px]">
           <button onclick={() => handleExportBook("epub")} class="p-1.5 rounded bg-[#8B5CF6]/20 text-[#A78BFA] border border-[#8B5CF6]/40 hover:bg-[#8B5CF6]/30 font-bold">EPUB</button>
           <button onclick={() => handleExportBook("html")} class="p-1.5 rounded bg-[#18181F] text-[#D1D5DB] border border-[#272732] hover:bg-[#272732]">HTML</button>
@@ -143,7 +171,9 @@
       </div>
     {/if}
 
-    {#if activeChapter}
+    {#if showPublish}
+      <EbookPublish {projectId} onChanged={loadChapters} />
+    {:else if activeChapter}
       <!-- Visual Content Builder for Active Chapter -->
       <ContentBuilder activeDoc={activeChapter} {projectId} />
     {:else}

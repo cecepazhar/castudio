@@ -512,3 +512,88 @@ pub fn cmd_shorts_reveal(path: String) -> Result<(), StudioError> {
     std::process::Command::new(opener).arg(dir).spawn()?;
     Ok(())
 }
+
+// ---------- E-Book Studio <-> fathbook ----------
+
+#[tauri::command]
+pub fn cmd_ebook_settings_get() -> Result<castudio_core::ebook::EbookSettings, StudioError> {
+    castudio_core::ebook::get_settings()
+}
+
+#[tauri::command]
+pub fn cmd_ebook_settings_save(settings: castudio_core::ebook::EbookSettings) -> Result<(), StudioError> {
+    castudio_core::ebook::save_settings(&settings)
+}
+
+#[tauri::command]
+pub async fn cmd_ebook_doctor() -> Result<Vec<castudio_core::shorts::kit::ToolCheck>, StudioError> {
+    tokio::task::spawn_blocking(castudio_core::ebook::doctor)
+        .await
+        .map_err(|e| StudioError::Media(e.to_string()))
+}
+
+#[tauri::command]
+pub fn cmd_ebook_chapters(project_id: String) -> Result<Vec<Document>, StudioError> {
+    castudio_core::ebook::chapters(&project_id)
+}
+
+#[tauri::command]
+pub fn cmd_ebook_move_chapter(project_id: String, doc_id: String, delta: i32) -> Result<Vec<Document>, StudioError> {
+    castudio_core::ebook::move_chapter(&project_id, &doc_id, delta)
+}
+
+#[tauri::command]
+pub fn cmd_ebook_meta_get(project_id: String) -> Result<castudio_core::ebook::BookMeta, StudioError> {
+    castudio_core::ebook::get_meta(&project_id)
+}
+
+#[tauri::command]
+pub async fn cmd_ebook_publish(
+    project_id: String,
+    meta: castudio_core::ebook::BookMeta,
+    force: bool,
+) -> Result<castudio_core::ebook::PublishResult, StudioError> {
+    tokio::task::spawn_blocking(move || castudio_core::ebook::publish(&project_id, meta, force))
+        .await
+        .map_err(|e| StudioError::Media(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn cmd_ebook_build(project_id: String, targets: Option<Vec<String>>) -> Result<castudio_core::ebook::BuildResult, StudioError> {
+    tokio::task::spawn_blocking(move || castudio_core::ebook::build(&project_id, targets))
+        .await
+        .map_err(|e| StudioError::Media(e.to_string()))?
+}
+
+/// The book folder this project was published to and the files already built there.
+#[tauri::command]
+pub fn cmd_ebook_status(project_id: String) -> Result<serde_json::Value, StudioError> {
+    let Some(slug) = castudio_core::ebook::current_book(&project_id)? else {
+        return Ok(serde_json::json!({ "slug": null, "outputs": [] }));
+    };
+    let s = castudio_core::ebook::get_settings()?;
+    let book = std::path::PathBuf::from(s.repo.trim()).join("books").join(&slug);
+    Ok(serde_json::json!({ "slug": slug, "dir": book, "outputs": castudio_core::ebook::outputs(&book) }))
+}
+
+#[tauri::command]
+pub fn cmd_ebook_books() -> Result<Vec<castudio_core::ebook::BookInfo>, StudioError> {
+    castudio_core::ebook::list_books()
+}
+
+#[tauri::command]
+pub fn cmd_ebook_import(project_id: String, slug: String) -> Result<Vec<Document>, StudioError> {
+    castudio_core::ebook::import_book(&project_id, &slug)
+}
+
+/// Open a file (PDF, DOCX, cover) or folder from the ebooks repo with the system's default app.
+#[tauri::command]
+pub fn cmd_ebook_open(path: String) -> Result<(), StudioError> {
+    let p = std::path::PathBuf::from(&path);
+    if !castudio_core::ebook::inside_repo(&p) || !p.exists() {
+        return Err(StudioError::Validation("outside the ebooks repository".into()));
+    }
+    let opener = if cfg!(target_os = "macos") { "open" } else if cfg!(windows) { "explorer" } else { "xdg-open" };
+    std::process::Command::new(opener).arg(p).spawn()?;
+    Ok(())
+}

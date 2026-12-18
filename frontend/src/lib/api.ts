@@ -309,3 +309,39 @@ export const testChannelConnection = (
   });
 
 
+
+// E-Book Studio <-> fathbook (publishing engine in the ebooks repo)
+export interface EbookSettings { repo: string; python: string; chrome: string }
+export interface ToolCheck { name: string; ok: boolean; detail: string }
+export interface BookMeta {
+  title: string; title_highlight: string; subtitle: string; kicker: string; series: string;
+  author: string; author_role: string; edition: string; edition_short: string; year: number;
+  city: string; contact: string; lang: string; tags: string[];
+}
+export interface EbookOutput { label: string; path: string; modified: number }
+export interface EbookPublishResult {
+  slug: string; book_dir: string; created: boolean; chapters: number;
+  files: string[]; removed: string[]; warnings: string[]; verifikasi: string[];
+}
+export interface EbookBuildResult {
+  slug: string; finished: boolean; passed: boolean; exit_code: number; timed_out: boolean;
+  log: string; log_path: string; outputs: EbookOutput[]; verifikasi: string[];
+}
+export interface EbookStatus { slug: string | null; dir?: string; outputs: EbookOutput[] }
+export interface BookInfo { slug: string; title: string; files: number; managed: boolean }
+
+export const ebookSettingsGet = () => invoke<EbookSettings>("cmd_ebook_settings_get");
+export const ebookSettingsSave = (settings: EbookSettings) => invoke<void>("cmd_ebook_settings_save", { settings });
+export const ebookDoctor = () => invoke<ToolCheck[]>("cmd_ebook_doctor");
+export const ebookChapters = (projectId: string) => invoke<Document[]>("cmd_ebook_chapters", { projectId });
+export const ebookMoveChapter = (projectId: string, docId: string, delta: number) =>
+  invoke<Document[]>("cmd_ebook_move_chapter", { projectId, docId, delta });
+export const ebookMetaGet = (projectId: string) => invoke<BookMeta>("cmd_ebook_meta_get", { projectId });
+export const ebookPublish = (projectId: string, meta: BookMeta, force: boolean) =>
+  invoke<EbookPublishResult>("cmd_ebook_publish", { projectId, meta, force });
+export const ebookBuild = (projectId: string, targets?: string[]) =>
+  invoke<EbookBuildResult>("cmd_ebook_build", { projectId, targets });
+export const ebookStatus = (projectId: string) => invoke<EbookStatus>("cmd_ebook_status", { projectId });
+export const ebookBooks = () => invoke<BookInfo[]>("cmd_ebook_books");
+export const ebookImport = (projectId: string, slug: string) => invoke<Document[]>("cmd_ebook_import", { projectId, slug });
+export const ebookOpen = (path: string) => invoke<void>("cmd_ebook_open", { path });

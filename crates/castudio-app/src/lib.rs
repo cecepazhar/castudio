@@ -101,6 +101,19 @@ pub fn run() {
             commands::cmd_shorts_export_file,
             commands::cmd_shorts_read_text,
             commands::cmd_shorts_reveal,
+            // E-Book Studio <-> fathbook
+            commands::cmd_ebook_settings_get,
+            commands::cmd_ebook_settings_save,
+            commands::cmd_ebook_doctor,
+            commands::cmd_ebook_chapters,
+            commands::cmd_ebook_move_chapter,
+            commands::cmd_ebook_meta_get,
+            commands::cmd_ebook_publish,
+            commands::cmd_ebook_build,
+            commands::cmd_ebook_status,
+            commands::cmd_ebook_books,
+            commands::cmd_ebook_import,
+            commands::cmd_ebook_open,
         ])
         .setup(|app| {
             // let the Shorts page show its videos and covers (asset protocol), only from the Shorts folder
