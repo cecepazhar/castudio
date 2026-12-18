@@ -704,7 +704,7 @@ mod tests {
         let scene: Value = serde_json::from_str(&std::fs::read_to_string(example.join("scene.json")).unwrap()).unwrap();
         let style = scene["style"].as_str().unwrap().to_string();
         let lines: Vec<String> = script["lines"].as_array().unwrap().iter().map(|l| l.as_str().map(String::from).unwrap_or_else(|| l["text"].as_str().unwrap().to_string())).collect();
-        let ep = super::create(super::CreateEpisodeInput { title: "calakon e2e test".into(), topic: String::new(), style: Style::Calakon(style), lang: Some("id".into()), project_id: None, duration: Some(lines.len() as f32 * 5.0) }).unwrap();
+        let ep = crate::shorts::create(crate::shorts::CreateEpisodeInput { title: "calakon e2e test".into(), topic: String::new(), style: Style::Calakon(style), lang: Some("id".into()), project_id: None, duration: Some(lines.len() as f32 * 5.0) }).unwrap();
         struct Cleanup(String);
         impl Drop for Cleanup {
             fn drop(&mut self) {
@@ -716,8 +716,8 @@ mod tests {
         let _guard = Cleanup(ep.id.clone());
         let id = ep.id.clone();
         let beats: Vec<Value> = lines.iter().enumerate().map(|(i, l)| json!({ "id": format!("b{i}"), "start": i as f32 * 5.0, "end": (i as f32 + 1.0) * 5.0, "caption": "", "vo": l, "visual": "" })).collect();
-        super::update(&id, json!({ "beats": beats })).unwrap();
-        super::approve(&id, "script", true).unwrap();
+        crate::shorts::update(&id, json!({ "beats": beats })).unwrap();
+        crate::shorts::approve(&id, "script", true).unwrap();
         let r = save_scene(&id, scene).unwrap();
         assert!(r.ok, "scene check failed: {}", r.check);
         assert!(r.contact_sheet.is_some());
@@ -727,9 +727,9 @@ mod tests {
         build(&id).unwrap();
         let film = episode_dir(&id).unwrap().join("render/film.mp4");
         assert!(film.exists(), "render/film.mp4 missing");
-        let qa = super::post::finish(&id).unwrap();
+        let qa = crate::shorts::post::finish(&id).unwrap();
         eprintln!("finish: ok={} {:.2} s {:?} LUFS", qa.ok, qa.duration, qa.loudness_lufs);
         assert!(qa.ok, "QA failed: {:?}", qa.checks.iter().filter(|c| !c.ok).map(|c| format!("{} {}", c.name, c.detail)).collect::<Vec<_>>());
-        assert!(super::output_path(&id).unwrap().exists());
+        assert!(crate::shorts::output_path(&id).unwrap().exists());
     }
 }
