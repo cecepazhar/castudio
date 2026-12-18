@@ -114,6 +114,17 @@ pub fn run() {
             commands::cmd_ebook_books,
             commands::cmd_ebook_import,
             commands::cmd_ebook_open,
+            // Pitch decks, proposals & SPK
+            commands::cmd_docbrand_get,
+            commands::cmd_docbrand_save,
+            commands::cmd_pitch_list,
+            commands::cmd_pitch_starter,
+            commands::cmd_pitch_set_template,
+            commands::cmd_pitch_inventory,
+            commands::cmd_pitch_clone,
+            commands::cmd_pitch_render,
+            commands::cmd_pitch_export,
+            commands::cmd_pitch_open,
         ])
         .setup(|app| {
             // let the Shorts page show its videos and covers (asset protocol), only from the Shorts folder

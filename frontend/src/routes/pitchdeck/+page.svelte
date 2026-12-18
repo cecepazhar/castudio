@@ -1,6 +1,6 @@
 <script lang="ts">
-  import PitchdeckStudio from "$lib/components/PitchdeckStudio.svelte";
+  import DocStudio from "$lib/components/DocStudio.svelte";
   import { projectStore } from "$lib/stores/projectStore.svelte";
 </script>
 
-<PitchdeckStudio projectId={projectStore.activeProject?.id} />
+<DocStudio projectId={projectStore.activeProject?.id} heading="Pitch Deck" kinds={[{ key: "pitchdeck", label: "Pitch deck", noun: "pitch deck" }]} />

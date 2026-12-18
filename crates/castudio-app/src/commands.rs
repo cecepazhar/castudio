@@ -597,3 +597,82 @@ pub fn cmd_ebook_open(path: String) -> Result<(), StudioError> {
     std::process::Command::new(opener).arg(p).spawn()?;
     Ok(())
 }
+
+// ---------- Pitch decks, proposals & SPK ----------
+
+#[tauri::command]
+pub fn cmd_docbrand_get(project_id: Option<String>) -> Result<castudio_core::pitch::DocBrand, StudioError> {
+    castudio_core::pitch::get_brand(project_id.as_deref())
+}
+
+/// `project_id` None saves the global brand; a project id saves that project's own.
+#[tauri::command]
+pub fn cmd_docbrand_save(project_id: Option<String>, brand: castudio_core::pitch::DocBrand) -> Result<(), StudioError> {
+    castudio_core::pitch::save_brand(project_id.as_deref(), &brand)
+}
+
+#[tauri::command]
+pub fn cmd_pitch_list(project_id: String, kind: String) -> Result<Vec<castudio_core::pitch::DocInfo>, StudioError> {
+    castudio_core::pitch::list(&project_id, &kind)
+}
+
+#[tauri::command]
+pub fn cmd_pitch_starter(project_id: String, kind: String, title: String) -> Result<Document, StudioError> {
+    castudio_core::pitch::starter(&project_id, &kind, &title)
+}
+
+#[tauri::command]
+pub fn cmd_pitch_set_template(doc_id: String, template: bool) -> Result<Document, StudioError> {
+    castudio_core::pitch::set_template(&doc_id, template)
+}
+
+#[tauri::command]
+pub fn cmd_pitch_inventory(doc_id: String) -> Result<castudio_core::pitch::Inventory, StudioError> {
+    castudio_core::pitch::inventory(&doc_id)
+}
+
+#[tauri::command]
+pub async fn cmd_pitch_clone(
+    doc_id: String,
+    title: String,
+    vars: std::collections::BTreeMap<String, String>,
+    brief: String,
+    as_template: bool,
+) -> Result<castudio_core::pitch::CloneResult, StudioError> {
+    tokio::task::spawn_blocking(move || castudio_core::pitch::clone_doc(&doc_id, &title, &vars, &brief, as_template))
+        .await
+        .map_err(|e| StudioError::Ai(e.to_string()))?
+}
+
+#[tauri::command]
+pub fn cmd_pitch_render(doc_id: String) -> Result<String, StudioError> {
+    castudio_core::pitch::render_html(&doc_id)
+}
+
+/// `format`: "html" or "pdf". Returns the file's path.
+#[tauri::command]
+pub async fn cmd_pitch_export(doc_id: String, format: String) -> Result<String, StudioError> {
+    tokio::task::spawn_blocking(move || {
+        let p = match format.as_str() {
+            "html" => castudio_core::pitch::export_html(&doc_id)?,
+            "pdf" => castudio_core::pitch::export_pdf(&doc_id)?,
+            f => return Err(StudioError::Validation(format!("unknown format '{f}'"))),
+        };
+        Ok(p.to_string_lossy().to_string())
+    })
+    .await
+    .map_err(|e| StudioError::Media(e.to_string()))?
+}
+
+/// Open an exported file (or the exports folder) with the system's default app.
+#[tauri::command]
+pub fn cmd_pitch_open(path: String) -> Result<(), StudioError> {
+    let root = castudio_core::paths::export_dir().canonicalize()?;
+    let p = std::path::PathBuf::from(&path).canonicalize().map_err(|_| StudioError::NotFound(path.clone()))?;
+    if !p.starts_with(&root) {
+        return Err(StudioError::Validation("outside the exports folder".into()));
+    }
+    let opener = if cfg!(target_os = "macos") { "open" } else if cfg!(windows) { "explorer" } else { "xdg-open" };
+    std::process::Command::new(opener).arg(p).spawn()?;
+    Ok(())
+}

@@ -169,7 +169,7 @@ pub fn export_project_json(project_id: &str) -> Result<PathBuf, StudioError> {
     Ok(out_path)
 }
 
-fn sanitize_filename(name: &str) -> String {
+pub(crate) fn sanitize_filename(name: &str) -> String {
     name.chars()
         .map(|c| if c.is_alphanumeric() { c } else { '_' })
         .collect::<String>()

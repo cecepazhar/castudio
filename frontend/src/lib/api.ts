@@ -345,3 +345,37 @@ export const ebookStatus = (projectId: string) => invoke<EbookStatus>("cmd_ebook
 export const ebookBooks = () => invoke<BookInfo[]>("cmd_ebook_books");
 export const ebookImport = (projectId: string, slug: string) => invoke<Document[]>("cmd_ebook_import", { projectId, slug });
 export const ebookOpen = (path: string) => invoke<void>("cmd_ebook_open", { path });
+
+// ---------- Pitch decks, proposals & SPK ----------
+export type PitchKind = "pitchdeck" | "proposal" | "spk";
+export interface DocBrand {
+  name: string; tagline: string; logo_path: string;
+  color_primary: string; color_accent: string; color_ink: string; color_bg: string;
+  font_heading: string; font_body: string;
+  email: string; phone: string; website: string; address: string;
+  signer: string; signer_title: string; footer: string;
+}
+export interface DocInfo {
+  id: string; title: string; doc_type: PitchKind; template: boolean;
+  cloned_from: string | null; cloned_from_title: string | null;
+  units: number; word_count: number; updated_at: number;
+}
+export interface PitchInventory { vars: { name: string; count: number }[]; placeholders: string[] }
+export interface PitchCloneResult { doc: Document; ai_error: string | null }
+
+export const updateDocument = (id: string, input: { title?: string; status?: string; meta?: string }) =>
+  invoke<Document>("cmd_update_document", { id, input });
+export const docBrandGet = (projectId?: string) => invoke<DocBrand>("cmd_docbrand_get", { projectId: projectId ?? null });
+export const docBrandSave = (brand: DocBrand, projectId?: string) =>
+  invoke<void>("cmd_docbrand_save", { projectId: projectId ?? null, brand });
+export const pitchList = (projectId: string, kind: PitchKind) => invoke<DocInfo[]>("cmd_pitch_list", { projectId, kind });
+export const pitchStarter = (projectId: string, kind: PitchKind, title: string) =>
+  invoke<Document>("cmd_pitch_starter", { projectId, kind, title });
+export const pitchSetTemplate = (docId: string, template: boolean) =>
+  invoke<Document>("cmd_pitch_set_template", { docId, template });
+export const pitchInventory = (docId: string) => invoke<PitchInventory>("cmd_pitch_inventory", { docId });
+export const pitchClone = (docId: string, title: string, vars: Record<string, string>, brief: string, asTemplate: boolean) =>
+  invoke<PitchCloneResult>("cmd_pitch_clone", { docId, title, vars, brief, asTemplate });
+export const pitchRender = (docId: string) => invoke<string>("cmd_pitch_render", { docId });
+export const pitchExport = (docId: string, format: "html" | "pdf") => invoke<string>("cmd_pitch_export", { docId, format });
+export const pitchOpen = (path: string) => invoke<void>("cmd_pitch_open", { path });
