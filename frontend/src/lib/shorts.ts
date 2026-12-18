@@ -1,7 +1,13 @@
 // Shorts Studio client: every operation goes through the same tool layer as the MCP server and HTTP API.
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 
-export type Style = "papercraft" | "pixelcore" | "stickman" | "isometric";
+/** A look key from `shorts.styles()`: papercraft | pixelcore | stickman | isometric, or an installed CALakon style (garis, krayon:storybook, ...). */
+export type Style = string;
+export interface StyleInfo {
+  key: string; id: string; look: string | null;
+  name: { id: string; en: string }; description: { id: string; en: string };
+  version: string; mode: "engine" | "agent"; langs: string[]; formats: string[]; preview: string | null; dir: string; source: "builtin" | "calakon";
+}
 
 export interface Beat { id: string; start: number; end: number; caption: string; vo: string; visual: string }
 export interface VoiceConfig { provider: string; voice: string; model: string; en_model: string; speed: number; stability: number; similarity: number }
@@ -11,6 +17,7 @@ export interface Episode {
   id: string; title: string; project_id: string | null; style: Style; lang: string; topic: string; duration: number;
   beats: Beat[]; voice: VoiceConfig; beds: Bed[]; end_card: { enabled: boolean; at: number; append: number };
   burn_captions: boolean; approvals: { script: boolean; stills: boolean; final: boolean }; job: Job;
+  sources?: { document_id: string; title: string }[];
   created_at: number; updated_at: number;
 }
 export interface EpisodeView {
@@ -35,10 +42,12 @@ export interface Suggestion { title: string; topic: string; style: Style; lang: 
 export const call = <T = any>(tool: string, args: Record<string, unknown> = {}) => invoke<T>("cmd_shorts_call", { tool, args });
 
 export const shorts = {
+  styles: () => call<StyleInfo[]>("shorts_styles"),
   doctor: () => call<{ name: string; ok: boolean; detail: string }[]>("shorts_doctor"),
   list: (project_id?: string) => call<EpisodeSummary[]>("shorts_list", project_id ? { project_id } : {}),
   get: (id: string) => call<EpisodeView>("shorts_get", { id }),
   create: (a: { title: string; topic: string; style: Style; lang: string; duration: number; project_id?: string }) => call<EpisodeView>("shorts_create", a),
+  fromDocuments: (document_ids: string[], o: { style?: Style; lang?: string; duration?: number } = {}) => call<EpisodeView>("shorts_from_document", { document_ids, ...o }),
   update: (id: string, patch: Partial<Episode>) => call<EpisodeView>("shorts_update", { id, patch }),
   suggest: (idea: string, project_id?: string) => call<Suggestion>("shorts_suggest", project_id ? { idea, project_id } : { idea }),
   script: (id: string) => call<EpisodeView>("shorts_generate_script", { id }),

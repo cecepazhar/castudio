@@ -21,10 +21,10 @@ pub fn handle(method: &str, params: &Value) -> Result<Value, (i64, String)> {
             "protocolVersion": params.get("protocolVersion").and_then(|v| v.as_str()).unwrap_or(PROTOCOL),
             "capabilities": { "tools": { "listChanged": false } },
             "serverInfo": { "name": "castudio-shorts", "version": env!("CARGO_PKG_VERSION") },
-            "instructions": "CAStudio Shorts Studio: make 9:16 shorts in papercraft, pixelcore or stickman/isometric looks. \
-                Flow: shorts_create -> beats (shorts_generate_script or write them with shorts_update) -> show the user and wait for their yes, then shorts_approve script -> \
+            "instructions": "CAStudio Shorts Studio: make 9:16 shorts in papercraft, pixelcore, stickman/isometric or any installed CALakon look (call shorts_styles for the list and each look's mode). \
+                Flow: shorts_create (or shorts_from_document: from e-book chapters) -> beats (shorts_generate_script or write them with shorts_update) -> show the user and wait for their yes, then shorts_approve script -> \
                 papercraft/pixelcore: shorts_agent_brief, build and render render/film.mp4 with that skill, shorts_voice, shorts_finish; \
-                stickman/isometric: shorts_stickman_scene, shorts_build. Long steps return a job: poll shorts_job. \
+                stickman/isometric and every CALakon engine look: shorts_stickman_scene, shorts_build. Long steps return a job: poll shorts_job. \
                 Show the user qa/contact.jpg and the output path; approvals are the user's to give."
         })),
         "ping" => Ok(json!({})),

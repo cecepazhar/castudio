@@ -41,13 +41,16 @@ pub fn sf_kit() -> Option<PathBuf> {
     p.exists().then_some(p)
 }
 
+/// Python with edge-tts/kokoro: the stick-figure kit's, else the CALakon kit's.
 pub fn python() -> Option<PathBuf> {
-    let kit = sf_kit()?;
-    [kit.join(".venv/bin/python"), kit.join(".venv/Scripts/python.exe")].into_iter().find(|p| p.exists())
+    sf_kit()
+        .and_then(|kit| [kit.join(".venv/bin/python"), kit.join(".venv/Scripts/python.exe")].into_iter().find(|p| p.exists()))
+        .or_else(super::calakon::kit_python)
 }
 
+/// node_modules with playwright and ffmpeg-static: the stick-figure kit's, else the CALakon kit's.
 pub fn node_path() -> Option<PathBuf> {
-    sf_kit().map(|k| k.join("node_modules")).filter(|p| p.exists())
+    sf_kit().map(|k| k.join("node_modules")).filter(|p| p.exists()).or_else(super::calakon::kit_node_modules)
 }
 
 fn has_encoder(ff: &str, enc: &str) -> bool {
@@ -108,6 +111,9 @@ pub fn doctor() -> Vec<ToolCheck> {
     for s in ["papercraft", "pixelcore"] {
         add(&format!("{s} skill"), skill_dir(s).is_some(), skill_dir(s).map(|p| p.display().to_string()).unwrap_or("not found (needed by the agent that builds the scene)".into()));
     }
+    for (name, ok, detail) in super::calakon::doctor() {
+        add(&name, ok, detail);
+    }
     let key = crate::shorts::elevenlabs_key().is_ok();
     add("ElevenLabs key", key, if key { "set".into() } else { "not set (optional)".into() });
     v
@@ -132,6 +138,13 @@ pub fn run(dir: &Path, cwd: &Path, program: &str, args: &[String], envs: &[(Stri
     log(dir, &format!("$ {short} {}", args.iter().map(|a| if a.len() > 80 { "…" } else { a.as_str() }).collect::<Vec<_>>().join(" ")));
     let mut cmd = Command::new(program);
     cmd.args(args).current_dir(cwd).stdin(Stdio::null());
+    // a playwright taken from the CALakon kit finds its browsers there
+    if std::env::var_os("PLAYWRIGHT_BROWSERS_PATH").is_none()
+        && sf_kit().is_none()
+        && let Some(b) = super::calakon::kit_browsers()
+    {
+        cmd.env("PLAYWRIGHT_BROWSERS_PATH", b);
+    }
     for (k, v) in envs {
         cmd.env(k, v);
     }

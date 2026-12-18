@@ -3,20 +3,29 @@
   import { save as saveDialog } from "@tauri-apps/plugin-dialog";
   import {
     shorts, fileUrl, exportFile, reveal, readText, postText,
-    type EpisodeSummary, type EpisodeView, type Beat, type JobView, type PublishPack, type Style,
+    type EpisodeSummary, type EpisodeView, type Beat, type JobView, type PublishPack, type Style, type StyleInfo,
   } from "$lib/shorts";
+  import { ebookChapters, type Document as Doc } from "$lib/api";
   import ShortsChat from "./ShortsChat.svelte";
   import ShortsSettings from "./ShortsSettings.svelte";
   import { projectStore } from "$lib/stores/projectStore.svelte";
 
   let { projectId }: { projectId?: string } = $props();
 
-  const STYLES: { key: Style; label: string; note: string }[] = [
-    { key: "papercraft", label: "Papercraft", note: "Diorama kertas 3D — adegan dibangun agent (Claude Code / Hermes)" },
-    { key: "pixelcore", label: "Pixelcore", note: "Pixel art berlapis & bercahaya — adegan dibangun agent" },
-    { key: "stickman", label: "Stickman", note: "Kartun stickman — otomatis penuh di CAStudio" },
-    { key: "isometric", label: "Isometric", note: "Diorama isometrik + stickman — otomatis penuh" },
+  type StyleOption = { key: Style; label: string; note: string; mode: "engine" | "agent"; preview: string | null };
+  // Used until the list arrives (and when the backend cannot scan CALakon): the four built-in looks.
+  const BUILTIN_STYLES: StyleOption[] = [
+    { key: "papercraft", label: "Papercraft", note: "Diorama kertas 3D — adegan dibangun agent (Claude Code / Hermes)", mode: "agent", preview: null },
+    { key: "pixelcore", label: "Pixelcore", note: "Pixel art berlapis & bercahaya — adegan dibangun agent", mode: "agent", preview: null },
+    { key: "stickman", label: "Stickman", note: "Kartun stickman — otomatis penuh di CAStudio", mode: "engine", preview: null },
+    { key: "isometric", label: "Isometric", note: "Diorama isometrik + stickman — otomatis penuh", mode: "engine", preview: null },
   ];
+  // The looks come from the backend: the built-in ones plus every installed CALakon style (scanned from calakon.json).
+  let STYLES = $state<StyleOption[]>(BUILTIN_STYLES);
+  const fromInfo = (i: StyleInfo): StyleOption => ({ key: i.key, label: i.name.id || i.id, note: (i.description.id || i.description.en) + (i.source === "calakon" ? " (CALakon)" : ""), mode: i.mode, preview: i.preview });
+  async function loadStyles() {
+    try { const v = await shorts.styles(); if (v.length) STYLES = v.map(fromInfo); } catch { /* keep the built-in list */ }
+  }
   const STAGES: Record<string, string> = {
     brief: "Brief", "script-review": "Review naskah", building: "Produksi", "picture-ready": "Gambar siap",
     review: "Review akhir", approved: "Disetujui",
@@ -72,6 +81,19 @@
       draft = { title: s.title, topic: s.topic, style: s.style, lang: s.lang, duration: Math.round(s.duration) };
     } catch (e) { err = String(e); } finally { suggesting = false; }
   }
+
+  // E-book chapters of the open project: an episode can be made from them, and the script is then written from their text.
+  let chapters = $state<Doc[]>([]);
+  let picked = $state<string[]>([]);
+  let showChapters = $state(false);
+  async function toggleChapters() {
+    showChapters = !showChapters;
+    if (showChapters && projectId) {
+      try { chapters = await ebookChapters(projectId); } catch (e) { err = String(e); }
+    }
+    if (!showChapters) picked = [];
+  }
+  const togglePick = (id: string) => (picked = picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]);
 
   async function open(id: string) {
     if (dirty && sel && sel.episode.id !== id && !confirm("Naskah episode ini belum disimpan. Buang perubahan?")) return;
@@ -153,6 +175,12 @@
   async function create() {
     const v = await act("Membuat episode", () => shorts.create({ ...draft, project_id: projectId }));
     if (v) { showNew = false; draft.title = ""; draft.topic = ""; await refreshList(); await open(v.episode.id); }
+  }
+
+  async function createFromChapters() {
+    const ids = chapters.filter((c) => picked.includes(c.id)).map((c) => c.id);
+    const v = await act("Membuat episode dari bab", () => shorts.fromDocuments(ids, { style: draft.style, lang: draft.lang, duration: draft.duration }));
+    if (v) { showNew = false; showChapters = false; picked = []; await refreshList(); await open(v.episode.id); }
   }
 
   async function saveBeats() {
@@ -248,11 +276,11 @@
     if (r) note = `Diantrikan: ${r.map((q) => q.platform).join(", ")} — pantau di Automation & Drip.`;
   }
 
-  $effect(() => { refreshList(); });
+  $effect(() => { refreshList(); loadStyles(); });
 
   const ep = $derived(sel?.episode);
   const running = $derived(job?.job.state === "running");
-  const isEngine = $derived(ep ? ep.style === "stickman" || ep.style === "isometric" : false);
+  const isEngine = $derived(ep ? (STYLES.find((s) => s.key === ep.style)?.mode ?? (ep.style === "stickman" || ep.style === "isometric" ? "engine" : "agent")) === "engine" : false);
   const voiceDone = $derived(!!sel && (isEngine ? !!sel.paths.film : sel.voice.done));
   const pictureDone = $derived(!!sel?.paths.film);
   function stepDone(t: Tab): boolean {
@@ -304,10 +332,25 @@
         <button class="btn w-full" disabled={suggesting} onclick={suggestDraft} title="AI mengisi judul, topik, gaya, bahasa & durasi dari ide di atas, memakai Project Bible proyek aktif">
           {suggesting ? "⏳ AI mengisi…" : "✨ Isi semua dengan AI"}
         </button>
-        <input class="inp" placeholder="Judul episode" bind:value={draft.title} />
+        <button class="btn w-full" disabled={!projectId} onclick={toggleChapters} title={projectId ? "Buat short dari isi bab E-Book proyek ini; naskah ditulis dari teks bab" : "Buka sebuah proyek dulu"}>
+          📖 {showChapters ? "Tutup daftar bab" : "Dari bab E-Book"}
+        </button>
+        {#if showChapters}
+          <div class="max-h-36 overflow-y-auto rounded-lg border border-[#272732] divide-y divide-[#272732]">
+            {#each chapters as c}
+              <label class="flex items-start gap-2 px-2 py-1.5 cursor-pointer hover:bg-[#18181F]">
+                <input type="checkbox" class="mt-0.5" checked={picked.includes(c.id)} onchange={() => togglePick(c.id)} />
+                <span class="flex-1 min-w-0"><span class="block truncate text-[#D1D5DB]">{c.title}</span><span class="text-[10px] text-[#6B7280]">{c.word_count} kata</span></span>
+              </label>
+            {:else}
+              <div class="p-2 text-[#6B7280]">Proyek ini belum punya bab E-Book.</div>
+            {/each}
+          </div>
+        {/if}
+        {#if !picked.length}<input class="inp" placeholder="Judul episode" bind:value={draft.title} />{/if}
         <div class="grid grid-cols-2 gap-1.5">
           {#each STYLES as s}
-            <button title={s.note} class="px-2 py-1.5 rounded-lg border text-left {draft.style === s.key ? 'border-[#8B5CF6] bg-[#8B5CF6]/15 text-white' : 'border-[#272732] text-[#9CA3AF] hover:text-white'}" onclick={() => (draft.style = s.key)}>{s.label}</button>
+            <button title={s.note} class="px-2 py-1.5 rounded-lg border text-left {draft.style === s.key ? 'border-[#8B5CF6] bg-[#8B5CF6]/15 text-white' : 'border-[#272732] text-[#9CA3AF] hover:text-white'}" onclick={() => (draft.style = s.key)}>{#if s.preview}<img class="w-5 h-8 object-cover rounded inline-block mr-1.5 align-middle" src={fileUrl(s.preview)} alt="" />{/if}{s.label}</button>
           {/each}
         </div>
         <div class="text-[10px] text-[#6B7280]">{STYLES.find((s) => s.key === draft.style)?.note}</div>
@@ -315,7 +358,11 @@
           <select class="inp" bind:value={draft.lang}><option value="id">Indonesia</option><option value="en">English</option></select>
           <input class="inp w-20" type="number" min="10" max="90" bind:value={draft.duration} title="Durasi (detik)" />
         </div>
-        <button class="btn-primary w-full" disabled={!draft.title || !!busy} onclick={create}>Buat episode</button>
+        {#if picked.length}
+          <button class="btn-primary w-full" disabled={!!busy} onclick={createFromChapters}>Buat dari {picked.length} bab</button>
+        {:else}
+          <button class="btn-primary w-full" disabled={!draft.title || !!busy} onclick={create}>Buat episode</button>
+        {/if}
       </div>
     {/if}
     <div class="px-2 pt-2 flex gap-1 text-[10px]">
@@ -403,6 +450,9 @@
             <div class="flex-1 text-right text-[#6B7280]">{beats.length} beat · {totalWords} kata · ±{(totalWords / 2).toFixed(0)} dtk bicara</div>
           </div>
           <textarea class="inp h-14" placeholder="Topik / cerita" value={ep.topic} onchange={(e) => saveEpisode({ topic: (e.target as HTMLTextAreaElement).value })}></textarea>
+          {#if ep.sources?.length}
+            <div class="text-[10px] text-[#6B7280]">📖 Sumber: {ep.sources.map((s) => s.title).join(" · ")} — "Tulis naskah dengan AI" memakai teks bab saat ini.</div>
+          {/if}
           <div class="space-y-2">
             {#each beats as b, i}
               <div class="card grid grid-cols-[88px_1fr_1fr] gap-2">

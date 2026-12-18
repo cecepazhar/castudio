@@ -97,6 +97,10 @@ pub fn check(dir: &Path) -> (bool, String) {
 /// Let CAStudio's AI write scene.json and fix it until `sf check` passes (3 tries).
 pub fn generate_scene(id: &str) -> Result<SceneResult, StudioError> {
     let ep = load(id)?;
+    if ep.style.is_calakon() {
+        let r = super::calakon::generate_scene(id)?;
+        return Ok(SceneResult { ok: r.ok, attempts: r.attempts, check: r.check, contact_sheet: r.contact_sheet });
+    }
     if !ep.approvals.script {
         return Err(StudioError::Validation("approve the script first".into()));
     }
@@ -130,6 +134,10 @@ pub fn generate_scene(id: &str) -> Result<SceneResult, StudioError> {
 /// Save a scene.json written elsewhere (an agent) and check it.
 pub fn save_scene(id: &str, scene: serde_json::Value) -> Result<SceneResult, StudioError> {
     let ep = load(id)?;
+    if ep.style.is_calakon() {
+        let r = super::calakon::save_scene(id, scene)?;
+        return Ok(SceneResult { ok: r.ok, attempts: r.attempts, check: r.check, contact_sheet: r.contact_sheet });
+    }
     let dir = episode_dir(id)?;
     write_script(&ep, &dir)?;
     let mut scene = scene;
@@ -153,6 +161,9 @@ fn contact(dir: &Path) -> Option<String> {
 /// Voice + render with the engine; the result lands in render/film.mp4 for `post::finish`.
 pub fn build(id: &str) -> Result<String, StudioError> {
     let ep = load(id)?;
+    if ep.style.is_calakon() {
+        return super::calakon::build(id);
+    }
     if !ep.approvals.script {
         return Err(StudioError::Validation("approve the script first".into()));
     }
@@ -205,6 +216,9 @@ pub fn build(id: &str) -> Result<String, StudioError> {
 
 /// Stills from the engine (before the voice exists the timing is estimated).
 pub fn stills(id: &str, at: &[f32]) -> Result<Vec<String>, StudioError> {
+    if load(id)?.style.is_calakon() {
+        return super::calakon::stills(id, at);
+    }
     let dir = episode_dir(id)?;
     let list = at.iter().map(|t| format!("{t}")).collect::<Vec<_>>().join(",");
     run_sf(&dir, &["stills", &list])?;

@@ -155,7 +155,7 @@ fn helper(dir: &Path, name: &str, src: &str) -> Result<PathBuf, StudioError> {
 fn py() -> Result<String, StudioError> {
     kit::python()
         .map(|p| p.to_string_lossy().to_string())
-        .ok_or_else(|| StudioError::Media("the stick-figure kit (python with edge-tts/kokoro) is not installed".into()))
+        .ok_or_else(|| StudioError::Media("no kit with python (edge-tts/kokoro) is installed: install CALakon or the stick-figure kit".into()))
 }
 
 /// One take of `text` into `out` (any audio format ffmpeg reads).
@@ -169,7 +169,7 @@ fn take(dir: &Path, v: &VoiceConfig, lang: &str, text: &str, english: bool, out:
         }
         "kokoro" => {
             let h = helper(dir, "kokoro_line.py", KOKORO_PY)?;
-            let kitdir = kit::sf_kit().map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
+            let kitdir = kit::sf_kit().unwrap_or_else(super::calakon::kit_dir).to_string_lossy().to_string();
             kit::run(dir, dir, &py()?, &[h.to_string_lossy().into(), text.into(), v.voice.clone(), v.speed.to_string(), out.to_string_lossy().into(), kitdir], &[]).map(|_| ())
         }
         p => Err(StudioError::Validation(format!("voice provider '{p}' cannot speak text"))),
@@ -220,6 +220,10 @@ pub fn beat_file(dir: &Path, beat: &str) -> PathBuf {
 /// `only`: beat ids to remake even when unchanged.
 pub fn generate(id: &str, only: &[String]) -> Result<VoiceReport, StudioError> {
     let ep: Episode = load(id)?;
+    // a CALakon engine look is voiced by `calakon voice` (it also times the picture by the words)
+    if ep.style.is_calakon() && ep.style.is_engine() {
+        return super::calakon::voice(id);
+    }
     if !ep.approvals.script {
         return Err(StudioError::Validation("approve the script first (approval: script)".into()));
     }

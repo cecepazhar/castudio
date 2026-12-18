@@ -25,15 +25,22 @@ fn wait_prop() -> Value {
 
 pub fn tools() -> Vec<Tool> {
     vec![
-        Tool { name: "shorts_doctor", description: "Check which media tools this machine has (ffmpeg, h264, node, stick-figure engine and kit, papercraft/pixelcore skills, ElevenLabs key).", schema: json!({"type":"object","properties":{}}) },
+        Tool { name: "shorts_doctor", description: "Check which media tools this machine has (ffmpeg, h264, node, stick-figure engine and kit, papercraft/pixelcore skills, the calakon command and its styles, ElevenLabs key).", schema: json!({"type":"object","properties":{}}) },
+        Tool { name: "shorts_styles", description: "List every look Shorts Studio can make: the built-in ones (papercraft, pixelcore, stickman, isometric) and every installed CALakon style, found by scanning the calakon-* skill folders for calakon.json. Each entry has key (use it as the episode style), name and description (id/en), mode (engine = CAStudio drives it end to end, agent = an agent builds the picture), langs, formats, preview (image path) and source.", schema: json!({"type":"object","properties":{}}) },
         Tool { name: "shorts_brand_get", description: "Read the brand kit (product name, tagline, domain and how the voice says it, colours, logo, English terms, sound folder, default voice) for a project, or the global one.", schema: json!({"type":"object","properties":{"project_id":{"type":"string"}}}) },
         Tool { name: "shorts_brand_save", description: "Save the brand kit for a project (or the global one when project_id is omitted). Pass the whole kit as `brand` (fields as shorts_brand_get returns them).", schema: json!({"type":"object","properties":{"project_id":{"type":"string"},"brand":{"type":"object"}},"required":["brand"]}) },
         Tool { name: "shorts_list", description: "List episodes (newest first) with their stage: brief, script-review, building, picture-ready, review, approved.", schema: json!({"type":"object","properties":{"project_id":{"type":"string"}}}) },
         Tool { name: "shorts_get", description: "Read one episode: beats, voice, beds, end card, approvals, job, stage and its folder paths.", schema: id_schema(json!({})) },
         Tool { name: "shorts_create", description: "Create an episode. style: papercraft | pixelcore (scene built by an agent from AGENT_BRIEF.md) or stickman | isometric (built by CAStudio with the stick-figure engine).", schema: json!({"type":"object","properties":{
             "title":{"type":"string"},"topic":{"type":"string","description":"the story or message"},
-            "style":{"type":"string","enum":["papercraft","pixelcore","stickman","isometric"]},
+            "style":{"type":"string","description":"a look key from shorts_styles: papercraft, pixelcore, stickman, isometric, or an installed CALakon style (garis, isometrik, kertas, krayon:naive, krayon:storybook, neon, piksel)"},
             "lang":{"type":"string","enum":["id","en"]},"project_id":{"type":"string"},"duration":{"type":"number","description":"seconds, default 39"}},"required":["title","style"]}) },
+        Tool { name: "shorts_from_document", description: "Create an episode from e-book chapters (CAStudio documents): the chapter text becomes the source material shorts_generate_script writes from, so the short says what the book says. Pass document_id or document_ids (same project). style defaults to stickman, which CAStudio builds fully by itself.", schema: json!({"type":"object","properties":{
+            "document_id":{"type":"string","description":"a chapter's document id (from ebook chapters / list_documents)"},
+            "document_ids":{"type":"array","items":{"type":"string"},"description":"several chapters of one project, used together"},
+            "style":{"type":"string","description":"a look key from shorts_styles: papercraft, pixelcore, stickman, isometric, or an installed CALakon style (garis, isometrik, kertas, krayon:naive, krayon:storybook, neon, piksel)"},
+            "lang":{"type":"string","enum":["id","en"]},
+            "duration":{"type":"number","description":"seconds, 10-90 (default 39)"}}}) },
         Tool { name: "shorts_update", description: "Change an episode: pass a JSON object with any of title, topic, duration, beats [{id,start,end,caption,vo,visual}], voice {provider: elevenlabs|edge|kokoro|file|none, voice, model, en_model, speed, stability, similarity}, beds [{file,from,to,gain,fade}], end_card {enabled,at,append}, burn_captions. Changing beats withdraws the approvals.", schema: id_schema(json!({"patch":{"type":"object"}})) },
         Tool { name: "shorts_suggest", description: "Draft a new episode from a rough idea: title, fuller topic, look (style), language and length, using the project's Bible and brand kit. Returns the fields for shorts_create; creates nothing.", schema: json!({"type":"object","properties":{"idea":{"type":"string"},"project_id":{"type":"string"}},"required":["idea"]}) },
         Tool { name: "shorts_generate_script", description: "Write the beats with CAStudio's own AI provider (uses the Project Bible and brand kit). You may instead write the beats yourself with shorts_update.", schema: id_schema(json!({})) },
@@ -102,6 +109,7 @@ pub fn episode_view(id: &str) -> Result<Value, StudioError> {
 pub fn call(name: &str, a: Value) -> Result<Value, StudioError> {
     match name {
         "shorts_doctor" => to(kit::doctor()),
+        "shorts_styles" => to(calakon::catalog()),
         "shorts_brand_get" => to(get_brand(opt(&a, "project_id"))?),
         "shorts_brand_save" => {
             let b: BrandKit = serde_json::from_value(a.get("brand").cloned().unwrap_or(Value::Null))?;
@@ -112,6 +120,24 @@ pub fn call(name: &str, a: Value) -> Result<Value, StudioError> {
         "shorts_get" => episode_view(s(&a, "id")?),
         "shorts_create" => {
             let ep = create(serde_json::from_value(a)?)?;
+            episode_view(&ep.id)
+        }
+        "shorts_from_document" => {
+            let mut ids: Vec<String> = a
+                .get("document_ids")
+                .and_then(|v| v.as_array())
+                .map(|l| l.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+                .unwrap_or_default();
+            if let Some(id) = opt(&a, "document_id")
+                && !ids.iter().any(|x| x == id)
+            {
+                ids.insert(0, id.to_string());
+            }
+            let style = match opt(&a, "style") {
+                Some(st) => Some(serde_json::from_value::<Style>(Value::String(st.to_string()))?),
+                None => None,
+            };
+            let ep = source::create_from(&ids, style, opt(&a, "lang").map(String::from), a.get("duration").and_then(|v| v.as_f64()).map(|d| d as f32))?;
             episode_view(&ep.id)
         }
         "shorts_update" => {

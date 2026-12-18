@@ -41,7 +41,7 @@ pub fn write(id: &str) -> Result<AgentBrief, StudioError> {
     }
     let dir = episode_dir(id)?;
     let brand = get_brand(ep.project_id.as_deref())?;
-    let skill = ep.style.name().to_string();
+    let skill = ep.style.skill_name();
     let card = if ep.end_card.enabled {
         format!(
             "From **{:.1} s** to the end CAStudio lays its end card over the picture (a card in the middle, x 150–850, y 300–1250, with the frame dimmed). \

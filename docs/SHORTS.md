@@ -14,7 +14,7 @@ Semua pintu memanggil `shorts::api::call(tool, args)`, jadi kemampuannya sama pe
 
 ## Alur satu episode
 
-1. **Naskah:** `shorts_create`, lalu beat (waktu, caption, VO, visual) ditulis dengan `shorts_generate_script` atau diisi sendiri. ✋ Anda menyetujui naskah.
+1. **Naskah:** `shorts_create` (atau `shorts_from_document` untuk membuat short dari bab E-Book: di UI, **+ Baru → 📖 Dari bab E-Book**; teks bab menjadi bahan naskah dan dibaca ulang setiap kali naskah ditulis), lalu beat (waktu, caption, VO, visual) ditulis dengan `shorts_generate_script` atau diisi sendiri. ✋ Anda menyetujui naskah.
 2. **Gambar:**
    - papercraft / pixelcore: `shorts_agent_brief` menulis `AGENT_BRIEF.md`. Claude Code atau Hermes membangun adegan dengan skill-nya dan merender `render/film.mp4` (hanya gambar, tanpa caption dan end card).
    - stickman / isometric: `shorts_stickman_scene` menulis dan memeriksa `reel/scene.json`, lalu `shorts_build` membuat suara dan video dengan engine stick-figure.
@@ -73,6 +73,15 @@ Dicek oleh `shorts_doctor` (⚙ → Cek alat):
 - ffmpeg dengan libx264: sistem, atau `ffmpeg-static` dari kit stick-figure. Fallback ke libopenh264.
 - node + Playwright + Chromium dari kit stick-figure, untuk end card dan cover.
 - Skill `stick-figure`, `papercraft`, dan `pixelcore` di `~/.claude/skills` atau `~/.hermes/skills`.
+- [CALakon](https://github.com/cecepazhar/calakon): perintah `calakon` dan gaya `calakon-*` (lihat di bawah). Kit CALakon (python, node, browsers) juga dipakai untuk suara, end card, dan cover kalau kit stick-figure tidak ada.
+
+## Gaya CALakon
+
+Daftar gaya di `/shorts` tidak lagi tetap. Selain empat gaya bawaan (papercraft, pixelcore, stickman, isometric), CAStudio memindai folder skill `calakon-*` yang punya `calakon.json` dan menampilkan setiap gaya (gaya dengan dua tampilan, misalnya krayon, muncul per tampilan: `krayon:naive`, `krayon:storybook`). Daftarnya juga tersedia sebagai tool `shorts_styles`.
+
+Folder yang dipindai, berurutan: pengaturan `shorts_calakon_skills` (daftar folder), env `CALAKON_STYLES_PATH`, repo CALakon yang dicatat installer (`config.json`), lalu `~/.claude/skills`, `~/.hermes/skills`, `~/.agents/skills`. Perintah `calakon` dicari lewat pengaturan `shorts_calakon`, env `CALAKON_CLI`, skill `calakon-inti`, lalu PATH.
+
+Gaya mode `engine` dibangun CAStudio sendiri dengan alur yang sama seperti stickman: beat jadi `reel/script.json`, AI CAStudio menulis `reel/scene.json` (atau agent memakai `shorts_stickman_scene`), lalu `calakon check`, `calakon voice`, dan `calakon build`; hasilnya masuk `render/film.mp4`, dan end card brand, loudness serta QA tetap dikerjakan `shorts_finish`. Persetujuan naskah di CAStudio diteruskan ke `calakon approve script`. Kunci ElevenLabs dikirim lewat environment, tidak pernah lewat argumen atau log. Episode lama (`stickman`, `papercraft`, dan seterusnya) tetap terbuka.
 
 ## Build di mesin ini
 

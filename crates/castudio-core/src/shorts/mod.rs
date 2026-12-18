@@ -8,6 +8,7 @@
 
 pub mod agent;
 pub mod api;
+pub mod calakon;
 pub mod chat;
 pub mod jobs;
 pub mod kit;
@@ -15,6 +16,7 @@ pub mod mcp;
 pub mod post;
 pub mod publish;
 pub mod script;
+pub mod source;
 pub mod stickman;
 pub mod voice;
 
@@ -28,26 +30,67 @@ pub const W: u32 = 1080;
 pub const H: u32 = 1920;
 pub const FPS: u32 = 30;
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "lowercase")]
+/// A look. The four built-in looks keep their old names (episodes made before CALakon still open); every other name is a
+/// CALakon style found by scanning `calakon.json` manifests (see `calakon.rs`): `id` or `id:look`, e.g. `garis`, `krayon:storybook`.
+#[derive(Debug, Clone, PartialEq)]
 pub enum Style {
     Papercraft,
     Pixelcore,
     Stickman,
     Isometric,
+    Calakon(String),
+}
+
+impl Serialize for Style {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&self.name())
+    }
+}
+
+impl<'de> Deserialize<'de> for Style {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(d)?;
+        Style::parse(&s).map_err(serde::de::Error::custom)
+    }
 }
 
 impl Style {
-    /// Stick-figure looks are drawn from data by the engine; the others are built by an agent.
-    pub fn is_engine(&self) -> bool {
-        matches!(self, Style::Stickman | Style::Isometric)
+    pub fn parse(s: &str) -> Result<Style, String> {
+        match s.trim() {
+            "papercraft" => Ok(Style::Papercraft),
+            "pixelcore" => Ok(Style::Pixelcore),
+            "stickman" => Ok(Style::Stickman),
+            "isometric" => Ok(Style::Isometric),
+            "" => Err("the style is empty".into()),
+            k => Ok(Style::Calakon(k.to_string())),
+        }
     }
-    pub fn name(&self) -> &'static str {
+    /// Engine looks are drawn from data by an engine (the stick-figure engine or `calakon`); the others are built by an agent.
+    pub fn is_engine(&self) -> bool {
         match self {
-            Style::Papercraft => "papercraft",
-            Style::Pixelcore => "pixelcore",
-            Style::Stickman => "stickman",
-            Style::Isometric => "isometric",
+            Style::Stickman | Style::Isometric => true,
+            Style::Papercraft | Style::Pixelcore => false,
+            Style::Calakon(k) => calakon::is_engine(k),
+        }
+    }
+    pub fn is_calakon(&self) -> bool {
+        matches!(self, Style::Calakon(_))
+    }
+    /// What the episode stores and the UI lists.
+    pub fn name(&self) -> String {
+        match self {
+            Style::Papercraft => "papercraft".into(),
+            Style::Pixelcore => "pixelcore".into(),
+            Style::Stickman => "stickman".into(),
+            Style::Isometric => "isometric".into(),
+            Style::Calakon(k) => k.clone(),
+        }
+    }
+    /// The agent skill that builds the picture of a non-engine look.
+    pub fn skill_name(&self) -> String {
+        match self {
+            Style::Calakon(k) => calakon::skill_name(k),
+            s => s.name(),
         }
     }
 }
@@ -173,8 +216,17 @@ pub struct Episode {
     pub burn_captions: bool,
     pub approvals: Approvals,
     pub job: Job,
+    /// CAStudio documents (e-book chapters) the script is written from
+    pub sources: Vec<SourceRef>,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+/// A CAStudio document an episode is made from.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SourceRef {
+    pub document_id: String,
+    pub title: String,
 }
 
 impl Default for Episode {
@@ -194,6 +246,7 @@ impl Default for Episode {
             burn_captions: true,
             approvals: Approvals::default(),
             job: Job::default(),
+            sources: vec![],
             created_at: 0,
             updated_at: 0,
         }
@@ -332,6 +385,12 @@ pub fn create(input: CreateEpisodeInput) -> Result<Episode, StudioError> {
     while shorts_root().join(&id).exists() {
         id = format!("{base}-{n}");
         n += 1;
+    }
+    if let Style::Calakon(k) = &input.style
+        && !calakon::styles().iter().any(|s| &s.key == k)
+    {
+        let known: Vec<String> = calakon::styles().into_iter().map(|s| s.key).collect();
+        return Err(StudioError::Validation(format!("unknown style '{k}' (installed CALakon styles: {})", if known.is_empty() { "none".into() } else { known.join(", ") })));
     }
     let brand = get_brand(input.project_id.as_deref())?;
     let engine = input.style.is_engine();

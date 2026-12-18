@@ -21,9 +21,19 @@ pub fn prompt_for(ep: &Episode) -> Result<String, StudioError> {
     } else {
         "The last beat names the product and says where to get it.".into()
     };
+    let material = super::source::material(ep);
+    let material = if material.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "Source material (chapters of the user's e-book). Build the short from the ideas in it, use only its facts and examples, do not invent claims:\n\
+             <<<\n{material}\n>>>\n"
+        )
+    };
     Ok(format!(
         "Write the beat sheet for a {dur:.0}-second vertical (9:16) short.\n\
          Topic / story: {topic}\n\
+         {material}\
          Look: {style}.\n\
          Product: {name} — {tagline}. Get it at {domain} (the voice says it as \"{spoken}\"). Made by {studio}.\n\
          Language of captions and voice: {lang}.\n\n\
