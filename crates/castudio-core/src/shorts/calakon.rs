@@ -717,6 +717,8 @@ mod tests {
         let id = ep.id.clone();
         let beats: Vec<Value> = lines.iter().enumerate().map(|(i, l)| json!({ "id": format!("b{i}"), "start": i as f32 * 5.0, "end": (i as f32 + 1.0) * 5.0, "caption": "", "vo": l, "visual": "" })).collect();
         crate::shorts::update(&id, json!({ "beats": beats })).unwrap();
+        // the brand kit of this machine may be empty: the end card is CAStudio's own step, tested elsewhere
+        crate::shorts::update(&id, json!({ "end_card": { "enabled": false, "at": 0.0, "append": 0.0 } })).unwrap();
         crate::shorts::approve(&id, "script", true).unwrap();
         let r = save_scene(&id, scene).unwrap();
         assert!(r.ok, "scene check failed: {}", r.check);

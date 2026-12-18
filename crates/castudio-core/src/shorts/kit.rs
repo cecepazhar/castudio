@@ -107,7 +107,7 @@ pub fn doctor() -> Vec<ToolCheck> {
     add("h264 encoder", ff_ok && (has_encoder(&ff, "libx264") || has_encoder(&ff, "libopenh264")), video_codec(&ff).get(1).cloned().unwrap_or_default());
     add("node", Command::new("node").arg("-v").output().is_ok(), "node".into());
     add("stick-figure engine", sf_engine().is_some(), sf_engine().map(|p| p.display().to_string()).unwrap_or("not found (install the stick-figure skill)".into()));
-    add("stick-figure kit (edge-tts, kokoro, playwright)", python().is_some() && node_path().is_some(), sf_kit().map(|p| p.display().to_string()).unwrap_or("not found".into()));
+    add("voice and render kit (edge-tts, kokoro, playwright)", python().is_some() && node_path().is_some(), python().map(|p| p.display().to_string()).unwrap_or("not found (install CALakon or the stick-figure kit)".into()));
     for s in ["papercraft", "pixelcore"] {
         add(&format!("{s} skill"), skill_dir(s).is_some(), skill_dir(s).map(|p| p.display().to_string()).unwrap_or("not found (needed by the agent that builds the scene)".into()));
     }

@@ -22,7 +22,7 @@
   ];
   // The looks come from the backend: the built-in ones plus every installed CALakon style (scanned from calakon.json).
   let STYLES = $state<StyleOption[]>(BUILTIN_STYLES);
-  const fromInfo = (i: StyleInfo): StyleOption => ({ key: i.key, label: i.name.id || i.id, note: (i.description.id || i.description.en) + (i.source === "calakon" ? " (CALakon)" : ""), mode: i.mode, preview: i.preview });
+  const fromInfo = (i: StyleInfo): StyleOption => ({ key: i.key, label: (i.name.id || i.id).replace(/\s*\([^)]*\)/, ""), note: (i.description.id || i.description.en) + (i.source === "calakon" ? " (CALakon)" : ""), mode: i.mode, preview: i.preview });
   async function loadStyles() {
     try { const v = await shorts.styles(); if (v.length) STYLES = v.map(fromInfo); } catch { /* keep the built-in list */ }
   }
