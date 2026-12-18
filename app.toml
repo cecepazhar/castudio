@@ -83,6 +83,13 @@ icon = "file-text"
 description = "Proposal dan SPK ber-brand sendiri: master, clone, ekspor PDF"
 
 [[menus]]
+key = "convert"
+label = "Convert Studio"
+href = "/convert"
+icon = "repeat"
+description = "Konversi dan kompres audio, video, dan gambar (MP3, MP4, WAV, JPG, WEBP, dan lainnya)"
+
+[[menus]]
 key = "repurpose"
 label = "Omni-Repurpose"
 href = "/repurpose"

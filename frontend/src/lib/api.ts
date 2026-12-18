@@ -379,3 +379,33 @@ export const pitchClone = (docId: string, title: string, vars: Record<string, st
 export const pitchRender = (docId: string) => invoke<string>("cmd_pitch_render", { docId });
 export const pitchExport = (docId: string, format: "html" | "pdf") => invoke<string>("cmd_pitch_export", { docId, format });
 export const pitchOpen = (path: string) => invoke<void>("cmd_pitch_open", { path });
+
+// ---------- Convert Studio ----------
+export type ConvertKind = "audio" | "video" | "image";
+export interface ConvertFormat { key: string; kind: ConvertKind; label: string; ext: string; available: boolean; reason: string }
+export interface ConvertDoctor {
+  ffmpeg: string; ok: boolean; version: string; out_dir: string; hint: string;
+  formats: ConvertFormat[]; audio_exts: string[]; video_exts: string[]; image_exts: string[];
+}
+export interface MediaInfo {
+  path: string; name: string; kind: ConvertKind; size: number; duration: number;
+  width: number; height: number; has_audio: boolean; has_video: boolean; codec_video: string; codec_audio: string;
+}
+export interface ConvertOptions {
+  quality: "high" | "balanced" | "small";
+  max_size?: number | null; fps?: number | null; audio_bitrate?: number | null; sample_rate?: number | null;
+  mono: boolean; no_audio: boolean; strip_metadata: boolean; start?: number | null; end?: number | null;
+}
+export interface ConvertItem {
+  input: string; name: string; kind: ConvertKind; state: "queued" | "running" | "done" | "failed" | "cancelled";
+  progress: number; output: string | null; in_bytes: number; out_bytes: number; error: string | null; secs: number;
+}
+export interface ConvertJob { id: string; state: "running" | "done" | "cancelled"; out_dir: string; started_at: number; items: ConvertItem[] }
+
+export const convertDoctor = () => invoke<ConvertDoctor>("cmd_convert_doctor");
+export const convertProbe = (paths: string[]) => invoke<{ files: MediaInfo[]; errors: string[] }>("cmd_convert_probe", { paths });
+export const convertStart = (files: string[], target: string, options: ConvertOptions, outDir?: string) =>
+  invoke<string>("cmd_convert_start", { request: { files, target, options, out_dir: outDir || null } });
+export const convertStatus = (id: string) => invoke<ConvertJob>("cmd_convert_status", { id });
+export const convertCancel = (id: string) => invoke<void>("cmd_convert_cancel", { id });
+export const convertOpen = (path: string) => invoke<void>("cmd_convert_open", { path });

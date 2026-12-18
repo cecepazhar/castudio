@@ -125,6 +125,13 @@ pub fn run() {
             commands::cmd_pitch_render,
             commands::cmd_pitch_export,
             commands::cmd_pitch_open,
+            // Convert Studio
+            commands::cmd_convert_doctor,
+            commands::cmd_convert_probe,
+            commands::cmd_convert_start,
+            commands::cmd_convert_status,
+            commands::cmd_convert_cancel,
+            commands::cmd_convert_open,
         ])
         .setup(|app| {
             // let the Shorts page show its videos and covers (asset protocol), only from the Shorts folder

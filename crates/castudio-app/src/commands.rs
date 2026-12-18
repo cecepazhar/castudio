@@ -676,3 +676,61 @@ pub fn cmd_pitch_open(path: String) -> Result<(), StudioError> {
     std::process::Command::new(opener).arg(p).spawn()?;
     Ok(())
 }
+
+// ---------- Convert Studio ----------
+
+/// Which formats this machine's ffmpeg can write, and where converted files go by default.
+#[tauri::command]
+pub async fn cmd_convert_doctor() -> Result<castudio_core::convert::Doctor, StudioError> {
+    tokio::task::spawn_blocking(castudio_core::convert::doctor)
+        .await
+        .map_err(|e| StudioError::Media(e.to_string()))
+}
+
+/// Duration, size and streams of each file; a file that cannot be read is left out and named in `errors`.
+#[derive(serde::Serialize)]
+pub struct ConvertProbe {
+    pub files: Vec<castudio_core::convert::MediaInfo>,
+    pub errors: Vec<String>,
+}
+
+#[tauri::command]
+pub async fn cmd_convert_probe(paths: Vec<String>) -> Result<ConvertProbe, StudioError> {
+    tokio::task::spawn_blocking(move || {
+        let ff = castudio_core::convert::ffmpeg();
+        let mut out = ConvertProbe { files: vec![], errors: vec![] };
+        for p in paths {
+            match castudio_core::convert::probe_with(&ff, std::path::Path::new(&p)) {
+                Ok(i) => out.files.push(i),
+                Err(e) => out.errors.push(e.to_string()),
+            }
+        }
+        out
+    })
+    .await
+    .map_err(|e| StudioError::Media(e.to_string()))
+}
+
+/// Queue a batch; returns the job id. Poll `cmd_convert_status` for progress.
+#[tauri::command]
+pub async fn cmd_convert_start(request: castudio_core::convert::Request) -> Result<String, StudioError> {
+    tokio::task::spawn_blocking(move || castudio_core::convert::start(request))
+        .await
+        .map_err(|e| StudioError::Media(e.to_string()))?
+}
+
+#[tauri::command]
+pub fn cmd_convert_status(id: String) -> Result<castudio_core::convert::JobState, StudioError> {
+    castudio_core::convert::status(&id)
+}
+
+#[tauri::command]
+pub fn cmd_convert_cancel(id: String) -> Result<(), StudioError> {
+    castudio_core::convert::cancel(&id)
+}
+
+/// Open a converted file, or the job's output folder (only paths a job produced).
+#[tauri::command]
+pub fn cmd_convert_open(path: String) -> Result<(), StudioError> {
+    castudio_core::convert::open_path(&path)
+}

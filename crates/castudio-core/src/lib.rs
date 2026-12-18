@@ -1,5 +1,6 @@
 pub mod ai;
 pub mod automation;
+pub mod convert;
 pub mod db;
 pub mod document;
 pub mod ebook;
