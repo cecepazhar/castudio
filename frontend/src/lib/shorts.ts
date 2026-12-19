@@ -31,8 +31,9 @@ export interface BrandKit {
   secondary_url: string; studio: string; logo_path: string; color_primary: string; color_ink: string; color_card: string;
   caption_font: string; en_terms: string[]; sound_dir: string; voice: VoiceConfig;
 }
-export interface PlatformPost { title: string; caption: string; hashtags: string[]; tags: string[] }
-export interface PublishPack { cover_text: string; cover_at: number; youtube: PlatformPost; tiktok: PlatformPost; instagram: PlatformPost; x: PlatformPost; video: string; cover: string }
+export interface PlatformPost { title: string; description: string; caption: string; hashtags: string[]; tags: string[] }
+export interface PublishPack { cover_text: string; cover_at: number; youtube: PlatformPost; tiktok: PlatformPost; instagram: PlatformPost; x: PlatformPost; facebook: PlatformPost; threads: PlatformPost; video: string; cover: string }
+export const PLATFORMS: [keyof PublishPack & string, string][] = [["youtube", "YouTube Shorts"], ["tiktok", "TikTok"], ["instagram", "Instagram Reels"], ["facebook", "Facebook Reels"], ["threads", "Threads"], ["x", "X"]];
 export interface JobView { id: string; job: Job; result: any; log_tail: string }
 export interface ShortsSettings { elevenlabs_api_key: string; elevenlabs_max_chars: number; shorts_dir: string; sf_engine: string; ffmpeg: string }
 export interface AgentSettings { base_url: string; api_key: string; model: string }
@@ -88,8 +89,9 @@ export const fileUrl = (path?: string | null, v?: number) => (path ? `${convertF
 export const OPENCODE_GO_URL = "https://opencode.ai/inference/go/openai/v1";
 
 export function postText(p: PlatformPost): string {
+  const body = (p.description || "").trim() || (p.caption || "").trim();
   const tags = (p.hashtags || []).map((t) => "#" + t.replace(/^#/, "").replace(/\s+/g, "")).join(" ");
-  return tags && !p.caption.includes(tags) ? `${p.caption.trim()}\n\n${tags}` : p.caption.trim();
+  return tags && !body.includes(tags) ? `${body}\n\n${tags}` : body;
 }
 
 export interface ModelInfo { id: string; name: string; chat: boolean; tools: boolean; efforts: string[] }

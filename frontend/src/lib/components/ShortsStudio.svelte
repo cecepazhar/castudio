@@ -1,8 +1,9 @@
 <script lang="ts">
+  import { call } from "$lib/api";
   import { onDestroy } from "svelte";
   import { save as saveDialog } from "@tauri-apps/plugin-dialog";
   import {
-    shorts, fileUrl, exportFile, reveal, readText, postText,
+    shorts, fileUrl, exportFile, reveal, readText, postText, PLATFORMS,
     type EpisodeSummary, type EpisodeView, type Beat, type JobView, type PublishPack, type Style, type StyleInfo,
   } from "$lib/shorts";
   import { ebookChapters, type Document as Doc } from "$lib/api";
@@ -59,7 +60,7 @@
   let stills = $state<string[]>([]);
   let qa = $state<any>(null);
   let pack = $state<PublishPack | null>(null);
-  let platforms = $state<Record<string, boolean>>({ youtube: true, tiktok: true, instagram: true, x: false });
+  let platforms = $state<Record<string, boolean>>({ youtube: true, tiktok: true, instagram: true, facebook: false, threads: false, x: false });
   let pushAt = $state("");
   let copied = $state("");
   let timer: ReturnType<typeof setInterval> | null = null;
@@ -126,7 +127,7 @@
   async function loadSide() {
     if (!sel) return;
     if (sel.paths.qa_report) { try { qa = JSON.parse(await readText(sel.paths.qa_report)); } catch { qa = null; } }
-    try { pack = await shorts.packGet(sel.episode.id); } catch { pack = null; }
+    try { pack = fillPack(await shorts.packGet(sel.episode.id)); } catch { pack = null; }
   }
 
   async function reload() {
@@ -240,9 +241,47 @@
     if (s) { stills = s; bust = Date.now(); }
   }
 
+  // packs made before Facebook/Threads and descriptions existed get empty fields, so the form can bind to them
+  function fillPack(p: PublishPack | null): PublishPack | null {
+    if (!p) return p;
+    for (const [k] of PLATFORMS) {
+      const x = ((p as any)[k] ??= { title: "", description: "", caption: "", hashtags: [], tags: [] });
+      x.title ??= ""; x.description ??= ""; x.caption ??= ""; x.hashtags ??= []; x.tags ??= [];
+    }
+    return p;
+  }
+
   async function copy(text: string, key: string) {
     await navigator.clipboard.writeText(text);
     copied = key; setTimeout(() => (copied = ""), 1500);
+  }
+
+  // Share: the system share sheet when the webview has one (Android), else copy the text and show the files.
+  async function share(k: string) {
+    if (!sel) return;
+    try {
+      const r = await call<{ text: string; label: string }>("shorts_share_text", { id: sel.episode.id, platform: k });
+      const nav = navigator as Navigator & { share?: (d: ShareData) => Promise<void> };
+      if (nav.share) {
+        try { await nav.share({ title: r.label, text: r.text }); return; } catch { /* cancelled or unsupported: fall back */ }
+      }
+      await navigator.clipboard.writeText(r.text);
+      copied = `share-${k}`; setTimeout(() => (copied = ""), 2000);
+      note = `Teks ${r.label} tersalin. Unggah video dari folder yang terbuka.`;
+      reveal(sel.paths.output ?? sel.dir);
+    } catch (e) { err = String(e); }
+  }
+
+  async function shareZip() {
+    if (!sel) return;
+    const r = await act("Membuat ZIP share", () => call<{ zip: string }>("shorts_share_zip", { id: sel!.episode.id }));
+    if (r) await download(r.zip, `${sel.episode.id}-share.zip`);
+  }
+
+  async function reformat(format: string) {
+    if (!sel) return;
+    const r = await act(`Membuat versi ${format}`, () => call<{ output: string }>("shorts_reformat", { id: sel!.episode.id, format }));
+    if (r) { note = `Versi ${format} siap: ${r.output}`; await reload(); }
   }
 
   async function download(src: string | undefined | null, name: string) {
@@ -265,7 +304,7 @@
   async function savePack() {
     if (!sel || !pack) return;
     const p = await act("Menyimpan paket publikasi", () => shorts.packSave(sel!.episode.id, $state.snapshot(pack) as PublishPack));
-    if (p) { pack = p; bust = Date.now(); note = "Paket publikasi disimpan."; }
+    if (p) { pack = fillPack(p); bust = Date.now(); note = "Paket publikasi disimpan."; }
   }
 
   async function push() {
@@ -630,21 +669,28 @@
                   {#if pack.cover}<img class="h-96 rounded-lg border border-[#272732]" src={fileUrl(pack.cover, bust)} alt="cover" />{/if}
                   <input class="inp" bind:value={pack.cover_text} placeholder="Teks cover" />
                   <label class="flex items-center gap-1 text-[#9CA3AF]">Frame detik <input class="inp w-16" type="number" step="0.5" bind:value={pack.cover_at} /></label>
-                  <div class="flex gap-1">
+                  <div class="flex gap-1 flex-wrap">
                     <button class="btn" onclick={() => download(pack!.cover, `${ep.id}-cover.jpg`)}>⬇ Cover</button>
                     <button class="btn" onclick={() => download(sel!.paths.output, `${ep.id}.mp4`)}>⬇ Video</button>
+                    <button class="btn-primary" onclick={shareZip} title="Video, cover, publish.md dan teks per platform dalam satu ZIP">⬇ ZIP share</button>
+                  </div>
+                  <div class="text-[#9CA3AF]">Bentuk lain untuk YouTube/Facebook/feed:</div>
+                  <div class="flex gap-1">
+                    {#each ["16:9", "1:1", "4:5"] as f}<button class="btn" disabled={running} onclick={() => reformat(f)}>{f}</button>{/each}
                   </div>
                 </div>
                 <div class="flex-1 space-y-3 min-w-0">
-                  {#each [["youtube", "YouTube Shorts"], ["tiktok", "TikTok"], ["instagram", "Instagram Reels"], ["x", "X"]] as [k, label]}
+                  {#each PLATFORMS as [k, label]}
                     {@const p = pack[k as "youtube"]}
                     <div class="card space-y-1.5">
                       <div class="flex items-center gap-2"><div class="text-white font-semibold flex-1">{label}</div>
-                        <button class="btn-ghost" onclick={() => copy(postText(p), k)}>{copied === k ? "✓ Tersalin" : "Salin caption"}</button></div>
-                      {#if k === "youtube"}
-                        <div class="flex gap-1"><input class="inp" bind:value={p.title} /><button class="btn-ghost" onclick={() => copy(p.title, "yt-title")}>{copied === "yt-title" ? "✓" : "Salin judul"}</button></div>
+                        <button class="btn-ghost" onclick={() => copy(postText(p), k)}>{copied === k ? "✓ Tersalin" : "Salin teks"}</button>
+                        <button class="btn-ghost" onclick={() => share(k)} title="Bagikan (atau salin + buka folder)">{copied === `share-${k}` ? "✓ Siap ditempel" : "Bagikan"}</button></div>
+                      {#if k === "youtube" || k === "facebook"}
+                        <div class="flex gap-1"><input class="inp" bind:value={p.title} placeholder="Judul" /><button class="btn-ghost" onclick={() => copy(p.title, `${k}-title`)}>{copied === `${k}-title` ? "✓" : "Salin judul"}</button></div>
+                        <div class="flex gap-1 items-start"><textarea class="inp h-24" bind:value={p.description} placeholder="Deskripsi (di bawah video)"></textarea><button class="btn-ghost" onclick={() => copy(p.description, `${k}-desc`)}>{copied === `${k}-desc` ? "✓" : "Salin deskripsi"}</button></div>
                       {/if}
-                      <textarea class="inp h-24" bind:value={p.caption}></textarea>
+                      <textarea class="inp {k === 'youtube' || k === 'facebook' ? 'h-14' : 'h-24'}" bind:value={p.caption} placeholder={k === "youtube" || k === "facebook" ? "Caption singkat" : "Caption"}></textarea>
                       <input class="inp" value={p.hashtags.join(" ")} onchange={(e) => (p.hashtags = (e.target as HTMLInputElement).value.split(/[\s,]+/).filter(Boolean).map((t) => t.replace(/^#/, "")))} placeholder="hashtag" />
                       {#if k === "youtube"}
                         <div class="flex gap-1"><input class="inp" value={p.tags.join(", ")} onchange={(e) => (p.tags = (e.target as HTMLInputElement).value.split(",").map((t) => t.trim()).filter(Boolean))} placeholder="tag" />

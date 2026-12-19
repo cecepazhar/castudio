@@ -56,7 +56,10 @@ pub fn tools() -> Vec<Tool> {
         Tool { name: "shorts_publish_pack", description: "After finishing: write the posting copy (YouTube title/description/tags, TikTok, Instagram and X captions with hashtags) and render the cover (out/cover.jpg); saves out/publish.json and a copy-ready out/publish.md.", schema: id_schema(json!({"cover_at":{"type":"number","description":"second of the short to take the cover frame from"},"cover_text":{"type":"string"},"wait":wait_prop()})) },
         Tool { name: "shorts_publish_pack_save", description: "Save an edited publish pack (same shape shorts_get_publish_pack returns); re-renders the cover when cover_text or cover_at changed.", schema: id_schema(json!({"pack":{"type":"object"}})) },
         Tool { name: "shorts_get_publish_pack", description: "Read the publish pack (copy per platform, cover and video paths).", schema: id_schema(json!({})) },
-        Tool { name: "shorts_push", description: "Queue the finished short to social platforms (youtube, tiktok, instagram, x) through CAStudio's n8n publishing channel. Needs the user's final approval and a publish pack. Only when the user asked to post.", schema: id_schema(json!({"platforms":{"type":"array","items":{"type":"string","enum":["youtube","tiktok","instagram","x"]}},"scheduled_at":{"type":"integer","description":"unix seconds; default in one minute"}})) },
+        Tool { name: "shorts_push", description: "Queue the finished short to social platforms (youtube, tiktok, instagram, x, facebook, threads) through CAStudio's n8n publishing channel. Needs the user's final approval and a publish pack. Only when the user asked to post.", schema: id_schema(json!({"platforms":{"type":"array","items":{"type":"string","enum":["youtube","tiktok","instagram","x","facebook","threads"]}},"scheduled_at":{"type":"integer","description":"unix seconds; default in one minute"}})) },
+        Tool { name: "shorts_share_text", description: "Ready-to-paste text for one platform (youtube, tiktok, instagram, x, facebook, threads): title, description or caption with hashtags, short caption, tags.", schema: id_schema(json!({"platform":{"type":"string","enum":["youtube","tiktok","instagram","x","facebook","threads"]}})) },
+        Tool { name: "shorts_share_zip", description: "Make out/<id>-share.zip: the video (and its 16:9 / 1:1 / 4:5 versions when made), cover, publish.md and one text file per platform (share/<platform>.txt), to upload by hand or send to someone.", schema: id_schema(json!({})) },
+        Tool { name: "shorts_reformat", description: "Make another frame shape of the finished short for platforms that prefer it: 16:9 (YouTube, Facebook), 1:1 or 4:5 (feeds). The vertical video sits over a blurred fill of itself; saved as out/<id>-16x9.mp4 etc.", schema: id_schema(json!({"format":{"type":"string","enum":["16:9","1:1","4:5"]}})) },
         Tool { name: "shorts_sounds", description: "List the loopable sounds in the brand kit's sound folder (for beds).", schema: json!({"type":"object","properties":{"project_id":{"type":"string"}}}) },
         Tool { name: "shorts_delete", description: "Move an episode folder to the shorts trash (.trash). Ask the user first.", schema: id_schema(json!({})) },
     ]
@@ -216,6 +219,14 @@ pub fn call(name: &str, a: Value) -> Result<Value, StudioError> {
             to(publish::save_pack(id, pack)?)
         }
         "shorts_get_publish_pack" => to(publish::load_pack(s(&a, "id")?)?),
+        "shorts_share_text" => {
+            let id = s(&a, "id")?;
+            let pack = publish::load_pack(id)?.ok_or_else(|| StudioError::Validation("make the publish pack first".into()))?;
+            let p = s(&a, "platform")?;
+            Ok(json!({ "platform": p, "label": publish::platform_label(p), "text": publish::share_text(&pack, p)? }))
+        }
+        "shorts_share_zip" => Ok(json!({ "zip": publish::share_zip(s(&a, "id")?)? })),
+        "shorts_reformat" => Ok(json!({ "output": publish::reformat(s(&a, "id")?, s(&a, "format")?)? })),
         "shorts_push" => {
             let id = s(&a, "id")?;
             let platforms: Vec<String> = a.get("platforms").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_else(|| publish::PLATFORMS.iter().map(|s| s.to_string()).collect());

@@ -10,14 +10,16 @@ use crate::error::StudioError;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-pub const PLATFORMS: [&str; 4] = ["youtube", "tiktok", "instagram", "x"];
+pub const PLATFORMS: [&str; 6] = ["youtube", "tiktok", "instagram", "x", "facebook", "threads"];
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct PlatformPost {
-    /// YouTube title (other platforms leave it empty)
+    /// YouTube / Facebook title (other platforms leave it empty)
     pub title: String,
-    /// description / caption / post text, ready to paste
+    /// the long description under the video (YouTube, Facebook); empty for caption-only platforms
+    pub description: String,
+    /// caption / post text, ready to paste
     pub caption: String,
     /// hashtags without '#'
     pub hashtags: Vec<String>,
@@ -35,6 +37,8 @@ pub struct PublishPack {
     pub tiktok: PlatformPost,
     pub instagram: PlatformPost,
     pub x: PlatformPost,
+    pub facebook: PlatformPost,
+    pub threads: PlatformPost,
     /// filled in by CAStudio
     pub video: String,
     pub cover: String,
@@ -47,6 +51,8 @@ impl PublishPack {
             "tiktok" => Some(&self.tiktok),
             "instagram" => Some(&self.instagram),
             "x" => Some(&self.x),
+            "facebook" => Some(&self.facebook),
+            "threads" => Some(&self.threads),
             _ => None,
         }
     }
@@ -70,13 +76,15 @@ fn prompt(ep: &Episode) -> Result<String, StudioError> {
          Title: {title}\nStory: {topic}\nVoice-over: {vo}\n\
          Product: {name} — {tagline}. Link: {domain}. By {studio}.\n\
          Language: {lang}. Natural, specific, no clickbait lies, no emoji spam (at most 2 emoji per caption).\n\n\
-         - youtube: title ≤ 70 characters ending with #Shorts; caption = 2-4 short lines + the link + 3 hashtags; tags = 10-15 search keywords.\n\
+         - youtube: title ≤ 70 characters ending with #Shorts; description = 3-6 lines: what the viewer learns, the link, a call to action; caption = 1-2 short lines for the Shorts feed; tags = 10-15 search keywords; hashtags 3.\n\
          - tiktok: caption ≤ 150 characters with a hook; hashtags 4-6.\n\
          - instagram: caption = hook line, 2-3 short lines, call to action with the link (\"link di bio\" style is fine), then hashtags 8-12.\n\
          - x: caption ≤ 250 characters including the link; hashtags 1-2.\n\
+         - facebook: title ≤ 80 characters; description = 2-4 lines with the link; caption = 1-2 lines; hashtags 2-4.\n\
+         - threads: caption ≤ 400 characters, conversational, ends with a question; hashtags 1 (Threads shows one topic tag).\n\
          - cover_text: 2-5 punchy words for the cover image.\n\
          hashtags and tags without '#'.\n\n\
-         Reply with JSON only: {{\"cover_text\":\"\",\"youtube\":{{\"title\":\"\",\"caption\":\"\",\"hashtags\":[],\"tags\":[]}},\"tiktok\":{{\"caption\":\"\",\"hashtags\":[]}},\"instagram\":{{\"caption\":\"\",\"hashtags\":[]}},\"x\":{{\"caption\":\"\",\"hashtags\":[]}}}}",
+         Reply with JSON only: {{\"cover_text\":\"\",\"youtube\":{{\"title\":\"\",\"description\":\"\",\"caption\":\"\",\"hashtags\":[],\"tags\":[]}},\"tiktok\":{{\"caption\":\"\",\"hashtags\":[]}},\"instagram\":{{\"caption\":\"\",\"hashtags\":[]}},\"x\":{{\"caption\":\"\",\"hashtags\":[]}},\"facebook\":{{\"title\":\"\",\"description\":\"\",\"caption\":\"\",\"hashtags\":[]}},\"threads\":{{\"caption\":\"\",\"hashtags\":[]}}}}",
         dur = ep.duration,
         title = ep.title,
         topic = ep.topic,
@@ -147,18 +155,135 @@ fn tags_line(v: &[String]) -> String {
     v.iter().map(|t| format!("#{}", t.trim_start_matches('#').replace(' ', ""))).collect::<Vec<_>>().join(" ")
 }
 
-/// The full text a platform gets (caption + hashtags).
+/// The full text a platform gets: its description (YouTube, Facebook) or caption, then the hashtags.
 pub fn post_text(p: &PlatformPost) -> String {
+    let body = if p.description.trim().is_empty() { p.caption.trim() } else { p.description.trim() };
     let tags = tags_line(&p.hashtags);
-    if tags.is_empty() || p.caption.contains(&tags) { p.caption.trim().to_string() } else { format!("{}\n\n{tags}", p.caption.trim()) }
+    if tags.is_empty() || body.contains(&tags) { body.to_string() } else { format!("{body}\n\n{tags}") }
+}
+
+pub fn platform_label(p: &str) -> &'static str {
+    match p {
+        "youtube" => "YouTube Shorts",
+        "tiktok" => "TikTok",
+        "instagram" => "Instagram Reels",
+        "x" => "X",
+        "facebook" => "Facebook Reels",
+        "threads" => "Threads",
+        _ => "Lainnya",
+    }
+}
+
+/// Everything one platform needs, as plain text ready to paste: title, the post text, tags.
+pub fn share_text(pack: &PublishPack, platform: &str) -> Result<String, StudioError> {
+    let p = pack.get(platform).ok_or_else(|| StudioError::Validation(format!("unknown platform '{platform}' ({})", PLATFORMS.join("|"))))?;
+    let mut t = String::new();
+    if !p.title.trim().is_empty() {
+        t.push_str(&format!("JUDUL\n{}\n\n", p.title.trim()));
+    }
+    t.push_str(&format!("{}\n{}\n", if p.description.trim().is_empty() { "CAPTION" } else { "DESKRIPSI" }, post_text(p)));
+    if !p.description.trim().is_empty() && !p.caption.trim().is_empty() {
+        t.push_str(&format!("\nCAPTION SINGKAT\n{}\n", p.caption.trim()));
+    }
+    if !p.tags.is_empty() {
+        t.push_str(&format!("\nTAG\n{}\n", p.tags.join(", ")));
+    }
+    Ok(t)
+}
+
+/// Other frame shapes of the finished short, made from the 9:16 video over a blurred fill of itself.
+pub fn reformat(id: &str, format: &str) -> Result<PathBuf, StudioError> {
+    let (w, h, tag) = match format {
+        "16:9" => (1920, 1080, "16x9"),
+        "1:1" => (1080, 1080, "1x1"),
+        "4:5" => (1080, 1350, "4x5"),
+        f => return Err(StudioError::Validation(format!("format '{f}' (16:9, 1:1, 4:5)"))),
+    };
+    let dir = episode_dir(id)?;
+    let src = output_path(id)?;
+    if !src.exists() {
+        return Err(StudioError::Validation("finish the short first (no out/<id>.mp4)".into()));
+    }
+    let out = dir.join("out").join(format!("{id}-{tag}.mp4"));
+    let tmp = dir.join("out").join(format!("{id}-{tag}.part.mp4"));
+    let graph = format!(
+        "[0:v]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},gblur=sigma=30,eq=brightness=-0.08[bg];[0:v]scale={w}:{h}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,format=yuv420p[v]"
+    );
+    let mut a = args(&["-v", "error", "-y", "-i", &src.to_string_lossy(), "-filter_complex", &graph, "-map", "[v]", "-map", "0:a?"]);
+    a.extend(kit::video_codec(&ffmpeg()));
+    a.extend(args(&["-c:a", "copy", "-movflags", "+faststart", &tmp.to_string_lossy()]));
+    let r = kit::run(&dir, &dir, &ffmpeg(), &a, &[]);
+    if let Err(e) = r {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    std::fs::rename(&tmp, &out)?;
+    log(&dir, &format!("reformat: {format} -> {}", out.display()));
+    Ok(out)
+}
+
+/// A share folder (out/share/<platform>.txt) and one ZIP with the video(s), cover, publish.md and the texts.
+pub fn share_zip(id: &str) -> Result<PathBuf, StudioError> {
+    use std::io::Write;
+    let pack = load_pack(id)?.ok_or_else(|| StudioError::Validation("make the publish pack first".into()))?;
+    let dir = episode_dir(id)?;
+    let share = dir.join("out/share");
+    std::fs::create_dir_all(&share)?;
+    for p in PLATFORMS {
+        std::fs::write(share.join(format!("{p}.txt")), share_text(&pack, p)?)?;
+    }
+    let zip_path = dir.join("out").join(format!("{id}-share.zip"));
+    let tmp = dir.join("out").join(format!("{id}-share.zip.part"));
+    let f = std::fs::File::create(&tmp)?;
+    let mut z = zip::ZipWriter::new(f);
+    let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let deflate = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let ze = |e: zip::result::ZipError| StudioError::Export(e.to_string());
+    let mut add = |name: &str, path: &Path, opt: zip::write::SimpleFileOptions| -> Result<(), StudioError> {
+        if path.is_file() {
+            z.start_file(name, opt).map_err(ze)?;
+            let mut src = std::fs::File::open(path)?;
+            std::io::copy(&mut src, &mut z)?;
+        }
+        Ok(())
+    };
+    add(&format!("{id}.mp4"), Path::new(&pack.video), stored)?;
+    for tag in ["16x9", "1x1", "4x5"] {
+        add(&format!("{id}-{tag}.mp4"), &dir.join("out").join(format!("{id}-{tag}.mp4")), stored)?;
+    }
+    add("cover.jpg", Path::new(&pack.cover), stored)?;
+    add("publish.md", &dir.join("out/publish.md"), deflate)?;
+    for p in PLATFORMS {
+        add(&format!("share/{p}.txt"), &share.join(format!("{p}.txt")), deflate)?;
+    }
+    z.finish().map_err(ze)?.flush()?;
+    std::fs::rename(&tmp, &zip_path)?;
+    Ok(zip_path)
 }
 
 fn write_md(dir: &Path, pack: &PublishPack) -> Result<(), StudioError> {
     let mut md = format!("# Publish pack\n\nVideo: `{}`\nCover: `{}`\n\n", pack.video, pack.cover);
-    md.push_str(&format!("## YouTube Shorts\n\n**Title**\n\n{}\n\n**Description**\n\n{}\n\n**Tags**\n\n{}\n\n", pack.youtube.title, post_text(&pack.youtube), pack.youtube.tags.join(", ")));
-    md.push_str(&format!("## TikTok\n\n{}\n\n", post_text(&pack.tiktok)));
-    md.push_str(&format!("## Instagram Reels\n\n{}\n\n", post_text(&pack.instagram)));
-    md.push_str(&format!("## X\n\n{}\n", post_text(&pack.x)));
+    for p in PLATFORMS {
+        let post = pack.get(p).expect("platform");
+        if post.caption.trim().is_empty() && post.description.trim().is_empty() && post.title.trim().is_empty() {
+            continue;
+        }
+        md.push_str(&format!("## {}\n\n", platform_label(p)));
+        if !post.title.trim().is_empty() {
+            md.push_str(&format!("**Judul**\n\n{}\n\n", post.title.trim()));
+        }
+        if !post.description.trim().is_empty() {
+            md.push_str(&format!("**Deskripsi**\n\n{}\n\n", post_text(post)));
+            if !post.caption.trim().is_empty() {
+                md.push_str(&format!("**Caption singkat**\n\n{}\n\n", post.caption.trim()));
+            }
+        } else {
+            md.push_str(&format!("{}\n\n", post_text(post)));
+        }
+        if !post.tags.is_empty() {
+            md.push_str(&format!("**Tag**\n\n{}\n\n", post.tags.join(", ")));
+        }
+    }
     std::fs::write(dir.join("out/publish.md"), md)?;
     Ok(())
 }
@@ -229,7 +354,7 @@ pub fn push(id: &str, platforms: &[String], scheduled_at: Option<i64>) -> Result
     let file = |p: &str| if p.is_empty() { None } else { Some(file_url(Path::new(p))) };
     let mut out = vec![];
     for p in platforms {
-        let post = pack.get(p).ok_or_else(|| StudioError::Validation(format!("unknown platform '{p}' (youtube|tiktok|instagram|x)")))?;
+        let post = pack.get(p).ok_or_else(|| StudioError::Validation(format!("unknown platform '{p}' ({})", PLATFORMS.join("|"))))?;
         let title = if post.title.is_empty() { ep.title.clone() } else { post.title.clone() };
         let asset_id = format!("ast-{}", uuid::Uuid::new_v4().simple());
         {
@@ -244,7 +369,7 @@ pub fn push(id: &str, platforms: &[String], scheduled_at: Option<i64>) -> Result
         let media: Vec<String> = [file(&pack.video), file(&pack.cover)].into_iter().flatten().collect();
         let config = serde_json::json!({
             "media_urls": media,
-            "extra": { "platform": p, "episode": id, "title": title, "tags": post.tags, "hashtags": post.hashtags, "video_path": pack.video, "cover_path": pack.cover, "format": "vertical 9:16" }
+            "extra": { "platform": p, "episode": id, "title": title, "description": post.description, "caption": post.caption, "tags": post.tags, "hashtags": post.hashtags, "video_path": pack.video, "cover_path": pack.cover, "format": "vertical 9:16" }
         });
         let s = crate::automation::create_schedule(crate::automation::CreateScheduleInput {
             campaign_id: campaign.id.clone(),
@@ -258,4 +383,77 @@ pub fn push(id: &str, platforms: &[String], scheduled_at: Option<i64>) -> Result
     }
     log(&episode_dir(id)?, &format!("publish: queued for {}", platforms.join(", ")));
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pack() -> PublishPack {
+        let mut p = PublishPack::default();
+        p.youtube = PlatformPost { title: "Judul #Shorts".into(), description: "Baris satu\nlink.id".into(), caption: "Singkat".into(), hashtags: vec!["ai".into(), "#belajar".into()], tags: vec!["ai agent".into(), "tutorial".into()] };
+        p.tiktok = PlatformPost { caption: "Hook!".into(), hashtags: vec!["fyp".into()], ..Default::default() };
+        p.threads = PlatformPost { caption: "Setuju?".into(), hashtags: vec!["ai".into()], ..Default::default() };
+        p
+    }
+
+    #[test]
+    fn share_text_has_everything_to_paste() {
+        let p = pack();
+        let yt = share_text(&p, "youtube").unwrap();
+        assert!(yt.starts_with("JUDUL\nJudul #Shorts"));
+        assert!(yt.contains("DESKRIPSI\nBaris satu\nlink.id\n\n#ai #belajar"));
+        assert!(yt.contains("CAPTION SINGKAT\nSingkat") && yt.contains("TAG\nai agent, tutorial"));
+        let tt = share_text(&p, "tiktok").unwrap();
+        assert_eq!(tt, "CAPTION\nHook!\n\n#fyp\n");
+        assert!(share_text(&p, "threads").unwrap().contains("#ai"));
+        assert!(share_text(&p, "myspace").is_err());
+        assert_eq!(PLATFORMS.len(), 6);
+        for k in PLATFORMS {
+            assert!(p.get(k).is_some(), "{k}");
+        }
+    }
+
+    /// Real ffmpeg: a finished episode gets a 16:9 version and a share ZIP with everything in it.
+    #[test]
+    fn reformat_and_share_zip() {
+        if std::process::Command::new(ffmpeg()).arg("-version").output().map(|o| !o.status.success()).unwrap_or(true) {
+            eprintln!("ffmpeg not found: skipped");
+            return;
+        }
+        let ep = super::super::create(super::super::CreateEpisodeInput { title: "Uji share".into(), topic: String::new(), style: super::super::Style::Stickman, lang: None, project_id: None, duration: Some(3.0) }).unwrap();
+        let out = output_path(&ep.id).unwrap();
+        std::fs::create_dir_all(out.parent().unwrap()).unwrap();
+        let st = std::process::Command::new(ffmpeg())
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=270x480:rate=15:duration=2", "-f", "lavfi", "-i", "sine=duration=2", "-c:v", "mpeg4", "-c:a", "aac", "-shortest"])
+            .arg(&out)
+            .status()
+            .unwrap();
+        assert!(st.success());
+        save_pack(&ep.id, pack()).unwrap();
+        let wide = reformat(&ep.id, "16:9").unwrap();
+        assert!(kit::duration(&wide).map(|d| (d - 2.0).abs() < 0.3).unwrap_or(false));
+        let probe = crate::convert::probe_with(&ffmpeg(), &wide).unwrap();
+        assert_eq!((probe.width, probe.height, probe.has_audio), (1920, 1080, true));
+        assert!(reformat(&ep.id, "3:2").is_err());
+        let zip = share_zip(&ep.id).unwrap();
+        let mut z = zip::ZipArchive::new(std::fs::File::open(&zip).unwrap()).unwrap();
+        let names: Vec<String> = (0..z.len()).map(|i| z.by_index(i).unwrap().name().to_string()).collect();
+        for n in [format!("{}.mp4", ep.id), format!("{}-16x9.mp4", ep.id), "publish.md".into(), "share/youtube.txt".into(), "share/threads.txt".into()] {
+            assert!(names.contains(&n), "{n} missing in {names:?}");
+        }
+        let md = std::fs::read_to_string(episode_dir(&ep.id).unwrap().join("out/publish.md")).unwrap();
+        assert!(md.contains("## YouTube Shorts") && md.contains("**Deskripsi**") && md.contains("## Threads"));
+        assert!(!md.contains("## Facebook Reels"), "empty platforms are left out");
+        let _ = std::fs::remove_dir_all(episode_dir(&ep.id).unwrap());
+    }
+
+    #[test]
+    fn old_packs_without_new_fields_still_load() {
+        let old = r#"{"cover_text":"x","cover_at":2,"youtube":{"title":"t","caption":"c","hashtags":[],"tags":[]},"tiktok":{"caption":"","hashtags":[]},"instagram":{"caption":"","hashtags":[]},"x":{"caption":"","hashtags":[]},"video":"","cover":""}"#;
+        let p: PublishPack = serde_json::from_str(old).unwrap();
+        assert_eq!(p.youtube.description, "");
+        assert_eq!(post_text(&p.youtube), "c");
+        assert!(p.facebook.caption.is_empty());
+    }
 }
