@@ -207,17 +207,21 @@ pub fn catalog() -> Vec<StyleInfo> {
     v
 }
 
+/// Keys for a style's looks: one key when it has a single look; with several, one per look, where the `default`
+/// look is the bare id (`pensil`) and the others are `id:look` (`pensil:colored`, `krayon:naive`).
+pub fn look_keys(id: &str, looks: &[String]) -> Vec<(String, Option<String>)> {
+    if looks.len() <= 1 {
+        return vec![(id.to_string(), None)];
+    }
+    looks.iter().map(|l| if l == "default" { (id.to_string(), None) } else { (format!("{id}:{l}"), Some(l.clone())) }).collect()
+}
+
 /// Every look the installed CALakon styles offer (a style with several looks gives one entry per look).
 pub fn styles() -> Vec<StyleInfo> {
     let mut v = vec![];
     for (m, dir) in read_manifests() {
         let preview = Some(dir.join(&m.preview)).filter(|p| !m.preview.is_empty() && p.exists()).map(|p| p.to_string_lossy().to_string());
-        let looks: Vec<String> = m.looks.iter().filter(|l| l.as_str() != "default").cloned().collect();
-        let keys: Vec<(String, Option<String>)> = if looks.len() > 1 {
-            looks.iter().map(|l| (format!("{}:{}", m.id, l), Some(l.clone()))).collect()
-        } else {
-            vec![(m.id.clone(), None)]
-        };
+        let keys = look_keys(&m.id, &m.looks);
         for (key, look) in keys {
             let mut name = m.name.clone();
             if let Some(l) = &look {
@@ -652,6 +656,16 @@ pub fn stills(id: &str, at: &[f32]) -> Result<Vec<String>, StudioError> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn look_keys_keep_the_default_look() {
+        let k = |v: &[&str]| look_keys("pensil", &v.iter().map(|s| s.to_string()).collect::<Vec<_>>()).into_iter().map(|(k, _)| k).collect::<Vec<_>>();
+        assert_eq!(k(&["default", "colored"]), vec!["pensil", "pensil:colored"]);
+        assert_eq!(k(&["default"]), vec!["pensil"]);
+        assert_eq!(k(&[]), vec!["pensil"]);
+        assert_eq!(k(&["naive", "storybook"]), vec!["pensil:naive", "pensil:storybook"]);
+    }
+
     use super::*;
 
     #[test]
