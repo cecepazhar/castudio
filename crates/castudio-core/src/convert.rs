@@ -18,7 +18,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 const MAX_FILES: usize = 500;
-const KEEP_JOBS: usize = 20;
 
 pub const AUDIO_EXTS: &[&str] = &["mp3", "wav", "flac", "m4a", "aac", "ogg", "oga", "opus", "wma", "aiff", "aif", "amr", "mka", "ac3", "caf"];
 pub const VIDEO_EXTS: &[&str] = &["mp4", "mkv", "webm", "mov", "avi", "wmv", "flv", "m4v", "mpg", "mpeg", "ts", "mts", "m2ts", "3gp", "gif"];
@@ -360,7 +359,7 @@ pub fn probe_with(ff: &str, path: &Path) -> Result<MediaInfo, StudioError> {
 
 // ───────────────────────────── options and arguments ─────────────────────────────
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Options {
     /// "high", "balanced" (default) or "small".
@@ -379,7 +378,7 @@ pub struct Options {
     pub end: Option<f64>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Request {
     pub files: Vec<String>,
     /// A format key from `doctor().formats`, or "same" to compress in the input's own family.
@@ -590,7 +589,7 @@ fn unique_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
 
 // ───────────────────────────── jobs ─────────────────────────────
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ItemState {
     pub input: String,
     pub name: String,
@@ -605,7 +604,7 @@ pub struct ItemState {
     pub secs: f32,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JobState {
     pub id: String,
     /// running | done | cancelled
@@ -617,28 +616,51 @@ pub struct JobState {
 
 struct Handle {
     state: Mutex<JobState>,
-    cancel: AtomicBool,
+    /// the queue's cancel flag for this job
+    cancel: Arc<AtomicBool>,
     child: Mutex<Option<Child>>,
 }
 
-fn jobs() -> &'static Mutex<HashMap<String, Arc<Handle>>> {
+/// Batches running in this process, so a cancel can kill their ffmpeg at once.
+fn running() -> &'static Mutex<HashMap<String, Arc<Handle>>> {
     static J: OnceLock<Mutex<HashMap<String, Arc<Handle>>>> = OnceLock::new();
     J.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn handle(id: &str) -> Result<Arc<Handle>, StudioError> {
-    jobs().lock().get(id).cloned().ok_or_else(|| StudioError::NotFound(format!("convert job {id}")))
-}
-
+/// A batch's state, read from CAStudio's queue (works from any process).
 pub fn status(id: &str) -> Result<JobState, StudioError> {
-    Ok(handle(id)?.state.lock().clone())
+    let q = crate::queue::get(id)?;
+    if q.kind != "convert.batch" {
+        return Err(StudioError::NotFound(format!("convert job {id}")));
+    }
+    let mut st: JobState = q.detail.clone().and_then(|d| serde_json::from_value(d).ok()).ok_or_else(|| StudioError::NotFound(format!("convert job {id}")))?;
+    st.id = id.to_string();
+    st.state = match q.state.as_str() {
+        "queued" | "running" => "running".into(),
+        "cancelled" => "cancelled".into(),
+        _ => "done".into(),
+    };
+    if matches!(q.state.as_str(), "failed" | "interrupted") {
+        for it in st.items.iter_mut().filter(|i| i.state == "running" || i.state == "queued") {
+            it.state = "failed".into();
+            it.error = Some(q.message.clone());
+        }
+    }
+    if q.state == "cancelled" {
+        for it in st.items.iter_mut().filter(|i| i.state == "running" || i.state == "queued") {
+            it.state = "cancelled".into();
+        }
+    }
+    Ok(st)
 }
 
 pub fn cancel(id: &str) -> Result<(), StudioError> {
-    let h = handle(id)?;
-    h.cancel.store(true, Ordering::SeqCst);
-    if let Some(c) = h.child.lock().as_mut() {
-        let _ = c.kill();
+    crate::queue::cancel(id)?;
+    if let Some(h) = running().lock().get(id).cloned() {
+        h.cancel.store(true, Ordering::SeqCst);
+        if let Some(c) = h.child.lock().as_mut() {
+            let _ = c.kill();
+        }
     }
     Ok(())
 }
@@ -759,9 +781,37 @@ fn work(h: Arc<Handle>, ff: String, caps: Caps, files: Vec<PathBuf>, target: Str
     st.state = if h.cancel.load(Ordering::SeqCst) { "cancelled".into() } else { "done".into() };
 }
 
-/// Queue a batch. Returns the job id at once; the work runs in the background, one file at a time.
+/// Queue a batch in CAStudio's queue (lane `convert`). Returns the job id at once; poll `status`.
 pub fn start(req: Request) -> Result<String, StudioError> {
     start_with(&ffmpeg(), req)
+}
+
+fn items_for(files: &[String]) -> Result<(Vec<PathBuf>, Vec<ItemState>), StudioError> {
+    let mut paths = vec![];
+    let mut items = vec![];
+    for f in files {
+        let p = std::path::absolute(f)?;
+        let meta = std::fs::metadata(&p).map_err(|_| StudioError::NotFound(f.clone()))?;
+        if !meta.is_file() {
+            return Err(StudioError::Validation(format!("{f} is not a file")));
+        }
+        let ext = ext_of(&p);
+        let kind = if AUDIO_EXTS.contains(&ext.as_str()) { "audio" } else if IMAGE_EXTS.contains(&ext.as_str()) { "image" } else { "video" };
+        items.push(ItemState {
+            input: p.to_string_lossy().into(),
+            name: p.file_name().map(|s| s.to_string_lossy().into()).unwrap_or_default(),
+            kind: kind.into(),
+            state: "queued".into(),
+            progress: 0.0,
+            output: None,
+            in_bytes: meta.len(),
+            out_bytes: 0,
+            error: None,
+            secs: 0.0,
+        });
+        paths.push(p);
+    }
+    Ok((paths, items))
 }
 
 pub fn start_with(ff: &str, req: Request) -> Result<String, StudioError> {
@@ -786,56 +836,84 @@ pub fn start_with(ff: &str, req: Request) -> Result<String, StudioError> {
         return Err(StudioError::Validation(format!("{} is not a folder", out_dir.display())));
     }
     std::fs::create_dir_all(&out_dir)?;
-    let mut files = vec![];
-    let mut items = vec![];
-    for f in &req.files {
-        let p = std::path::absolute(f)?;
-        let meta = std::fs::metadata(&p).map_err(|_| StudioError::NotFound(f.clone()))?;
-        if !meta.is_file() {
-            return Err(StudioError::Validation(format!("{f} is not a file")));
-        }
-        let ext = ext_of(&p);
-        let kind = if AUDIO_EXTS.contains(&ext.as_str()) { "audio" } else if IMAGE_EXTS.contains(&ext.as_str()) { "image" } else { "video" };
-        items.push(ItemState {
-            input: p.to_string_lossy().into(),
-            name: p.file_name().map(|s| s.to_string_lossy().into()).unwrap_or_default(),
-            kind: kind.into(),
-            state: "queued".into(),
-            progress: 0.0,
-            output: None,
-            in_bytes: meta.len(),
-            out_bytes: 0,
-            error: None,
-            secs: 0.0,
-        });
-        files.push(p);
-    }
-    let id = uuid::Uuid::new_v4().to_string();
+    let (paths, items) = items_for(&req.files)?;
+    let n = items.len();
+    let state = JobState { id: String::new(), state: "running".into(), out_dir: out_dir.to_string_lossy().into(), started_at: chrono::Utc::now().timestamp_millis(), items };
+    let args = serde_json::json!({
+        "ff": ff,
+        "files": paths.iter().map(|p| p.to_string_lossy().to_string()).collect::<Vec<_>>(),
+        "target": req.target,
+        "options": req.options,
+        "out_dir": out_dir,
+    });
+    let title = format!("{n} file → {}", if req.target == "same" { "kompres".to_string() } else { req.target.to_uppercase() });
+    let job = crate::queue::submit(crate::queue::NewJob::new("convert.batch", title, args).with_detail(serde_json::to_value(&state)?))?;
+    Ok(job.id)
+}
+
+/// Called by the queue for `convert.batch`: converts the files one at a time, publishing per-file progress.
+pub fn run_job(ctx: &crate::queue::JobCtx, a: &serde_json::Value) -> Result<serde_json::Value, StudioError> {
+    let ff = a.get("ff").and_then(|v| v.as_str()).map(String::from).unwrap_or_else(ffmpeg);
+    let files: Vec<String> = serde_json::from_value(a.get("files").cloned().unwrap_or_default())?;
+    let target = a.get("target").and_then(|v| v.as_str()).unwrap_or("same").to_string();
+    let o: Options = serde_json::from_value(a.get("options").cloned().unwrap_or_default()).unwrap_or_default();
+    let out_dir = PathBuf::from(a.get("out_dir").and_then(|v| v.as_str()).map(String::from).unwrap_or_else(|| default_out_dir().to_string_lossy().into()));
+    std::fs::create_dir_all(&out_dir)?;
+    let caps = Caps::load(&ff)?;
+    let (paths, items) = items_for(&files)?;
     let h = Arc::new(Handle {
-        state: Mutex::new(JobState { id: id.clone(), state: "running".into(), out_dir: out_dir.to_string_lossy().into(), started_at: chrono::Utc::now().timestamp_millis(), items }),
-        cancel: AtomicBool::new(false),
+        state: Mutex::new(JobState { id: ctx.id.clone(), state: "running".into(), out_dir: out_dir.to_string_lossy().into(), started_at: chrono::Utc::now().timestamp_millis(), items }),
+        cancel: ctx.cancel_flag(),
         child: Mutex::new(None),
     });
-    {
-        let mut all = jobs().lock();
-        if all.len() >= KEEP_JOBS {
-            let mut done: Vec<(i64, String)> = all.iter().filter(|(_, v)| v.state.lock().state != "running").map(|(k, v)| (v.state.lock().started_at, k.clone())).collect();
-            done.sort();
-            for (_, k) in done.into_iter().take(all.len() + 1 - KEEP_JOBS) {
-                all.remove(&k);
+    running().lock().insert(ctx.id.clone(), h.clone());
+    let stop = Arc::new(AtomicBool::new(false));
+    let watcher = {
+        let (h, stop, ctx) = (h.clone(), stop.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let mut last = String::new();
+            loop {
+                let finished = stop.load(Ordering::SeqCst);
+                if h.cancel.load(Ordering::SeqCst)
+                    && let Some(c) = h.child.lock().as_mut()
+                {
+                    let _ = c.kill();
+                }
+                let st = h.state.lock().clone();
+                let now = serde_json::to_string(&st).unwrap_or_default();
+                if now != last {
+                    let n = st.items.len().max(1) as f64;
+                    let p: f64 = st.items.iter().map(|i| if i.state == "running" { i.progress as f64 } else if i.state == "queued" { 0.0 } else { 1.0 }).sum::<f64>() / n;
+                    let done = st.items.iter().filter(|i| i.state == "done").count();
+                    ctx.progress(p, &format!("{done}/{} file", st.items.len()));
+                    ctx.detail(&serde_json::to_value(&st).unwrap_or_default());
+                    last = now;
+                }
+                if finished {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(250));
             }
-        }
-        all.insert(id.clone(), h.clone());
+        })
+    };
+    work(h.clone(), ff, caps, paths, target, o, out_dir.clone());
+    stop.store(true, Ordering::SeqCst);
+    let _ = watcher.join();
+    running().lock().remove(&ctx.id);
+    let st = h.state.lock().clone();
+    if h.cancel.load(Ordering::SeqCst) {
+        return Err(StudioError::Media("cancelled".into()));
     }
-    let (ff, target, o) = (ff.to_string(), req.target, req.options);
-    std::thread::spawn(move || work(h, ff, caps, files, target, o, out_dir));
-    Ok(id)
+    let done = st.items.iter().filter(|i| i.state == "done").count();
+    let failed = st.items.iter().filter(|i| i.state == "failed").count();
+    let outputs: Vec<String> = st.items.iter().filter_map(|i| i.output.clone()).collect();
+    Ok(serde_json::json!({ "done": done, "failed": failed, "out_dir": st.out_dir, "outputs": outputs }))
 }
 
 /// Open a converted file, or a job's output folder, with the system's default app. Only paths a job produced.
 pub fn open_path(path: &str) -> Result<(), StudioError> {
-    let known = jobs().lock().values().any(|h| {
-        let st = h.state.lock();
+    let recent = crate::queue::list(&crate::queue::ListFilter { kind: Some("convert.batch".into()), limit: Some(200), ..Default::default() })?;
+    let known = recent.iter().filter_map(|q| q.detail.clone().and_then(|d| serde_json::from_value::<JobState>(d).ok())).any(|st| {
         st.out_dir == path || st.items.iter().any(|i| i.output.as_deref() == Some(path))
     });
     if !known {
@@ -852,6 +930,10 @@ pub fn open_path(path: &str) -> Result<(), StudioError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn workers() {
+        crate::queue::start_workers();
+    }
 
     fn caps_all() -> Caps {
         let enc = ["libmp3lame", "aac", "pcm_s16le", "pcm_s16be", "flac", "libvorbis", "libopus", "wmav2", "libx264", "libx265", "libvpx-vp9", "mpeg4", "gif", "mjpeg", "png", "libwebp", "libaom-av1", "bmp", "tiff"];
@@ -1010,6 +1092,7 @@ mod tests {
             return;
         }
         let files: Vec<String> = vec![long.to_string_lossy().into(), long.to_string_lossy().into()];
+        workers();
         let id = start_with(&ff, Request { files, target: "webm".into(), options: Options { quality: "high".into(), ..Default::default() }, out_dir: Some(out.to_string_lossy().into()) }).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(1500));
         assert_eq!(status(&id).unwrap().items[0].state, "running", "VP9 of 90 s should still be running after 1.5 s");
@@ -1072,6 +1155,7 @@ mod tests {
                 eprintln!("{key}: not available here ({})", d.formats.iter().find(|f| f.key == key).map(|f| f.reason.clone()).unwrap_or_default());
                 continue;
             }
+            workers();
             let id = start_with(&ff, Request { files: vec![input.to_string_lossy().into()], target: key.into(), options: Options { quality: "small".into(), max_size: Some(200), ..Default::default() }, out_dir: Some(out.to_string_lossy().into()) }).unwrap();
             let st = loop {
                 let st = status(&id).unwrap();

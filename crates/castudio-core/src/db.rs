@@ -19,6 +19,7 @@ pub fn get_connection() -> Result<&'static parking_lot::Mutex<Connection>, Studi
         PRAGMA journal_mode = WAL;
         PRAGMA synchronous = NORMAL;
         PRAGMA foreign_keys = ON;
+        PRAGMA busy_timeout = 5000;
         "#,
     )?;
 
@@ -32,6 +33,31 @@ pub fn get_connection() -> Result<&'static parking_lot::Mutex<Connection>, Studi
 fn init_schema(conn: &Connection) -> Result<(), StudioError> {
     conn.execute_batch(
         r#"
+        CREATE TABLE IF NOT EXISTS jobs (
+            id TEXT PRIMARY KEY,
+            kind TEXT NOT NULL,
+            lane TEXT NOT NULL,
+            title TEXT NOT NULL DEFAULT '',
+            ref_id TEXT,
+            args TEXT NOT NULL DEFAULT '{}',
+            state TEXT NOT NULL,
+            priority INTEGER NOT NULL DEFAULT 0,
+            progress REAL NOT NULL DEFAULT 0,
+            message TEXT NOT NULL DEFAULT '',
+            result TEXT,
+            detail TEXT,
+            created_at INTEGER NOT NULL,
+            started_at INTEGER NOT NULL DEFAULT 0,
+            finished_at INTEGER NOT NULL DEFAULT 0,
+            heartbeat INTEGER NOT NULL DEFAULT 0,
+            worker TEXT NOT NULL DEFAULT '',
+            attempts INTEGER NOT NULL DEFAULT 0,
+            cancel_requested INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_jobs_state_lane ON jobs(state, lane, priority, created_at);
+        CREATE INDEX IF NOT EXISTS idx_jobs_ref ON jobs(ref_id);
+        CREATE INDEX IF NOT EXISTS idx_jobs_created ON jobs(created_at);
+
         CREATE TABLE IF NOT EXISTS settings (
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL

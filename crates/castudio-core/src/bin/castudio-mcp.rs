@@ -7,7 +7,11 @@ use castudio_core::shorts::{api, mcp};
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
-        None | Some("serve") | Some("mcp") => mcp::serve(),
+        None | Some("serve") | Some("mcp") => {
+            // a long-lived server also works the queue, so jobs run even when the app is closed
+            castudio_core::queue::start_workers();
+            mcp::serve()
+        }
         Some("--version") | Some("-V") => println!("castudio-mcp {}", env!("CARGO_PKG_VERSION")),
         Some("tools") => {
             for t in api::tools() {

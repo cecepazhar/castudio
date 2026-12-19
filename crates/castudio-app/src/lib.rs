@@ -144,6 +144,8 @@ pub fn run() {
             tauri::async_runtime::block_on(async {
                 castudio_core::automation::init_automation_subsystem();
             });
+            // The job queue (Shorts steps, conversions, book builds, audio, exports) runs in this process.
+            castudio_core::queue::start_workers();
             // The main window starts hidden (tauri.conf.json); the splash shows it when the UI is ready.
             if !splash::create(app) {
                 splash::show_main(app.handle());

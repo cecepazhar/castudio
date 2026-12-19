@@ -50,7 +50,8 @@ pub fn tools() -> Vec<Tool> {
         Tool { name: "shorts_voice", description: "Make the voice lines (vo/<beat>.wav) with the episode's provider and check each fits its beat. Unchanged lines are reused (no ElevenLabs credits spent twice). `only`: beat ids to remake.", schema: id_schema(json!({"only":{"type":"array","items":{"type":"string"}},"wait":wait_prop()})) },
         Tool { name: "shorts_build", description: "stickman/isometric: voice + render with the stick-figure engine, then finish (end card, loudness, QA). Several minutes.", schema: id_schema(json!({"wait":wait_prop()})) },
         Tool { name: "shorts_finish", description: "Turn render/film.mp4 into the finished short out/<id>.mp4: captions, end card, beds + stems + voice with ducking, -14 LUFS, H.264, then QA (qa/report.json, qa/contact.jpg).", schema: id_schema(json!({"wait":wait_prop()})) },
-        Tool { name: "shorts_job", description: "State of the episode's background job (running | done | failed), its result and the last log lines.", schema: id_schema(json!({})) },
+        Tool { name: "shorts_job", description: "State of the episode's background job (running | done | failed), its result, the last log lines and its entry in CAStudio's queue (queued/running, progress).", schema: id_schema(json!({})) },
+        Tool { name: "shorts_cancel_job", description: "Stop the episode's queued or running job.", schema: id_schema(json!({})) },
         Tool { name: "shorts_stills", description: "Write stills at the given seconds (from the finished short, the film, or for stick-figure reels the engine) and return their paths, for the user to review.", schema: id_schema(json!({"at":{"type":"array","items":{"type":"number"}}})) },
         Tool { name: "shorts_publish_pack", description: "After finishing: write the posting copy (YouTube title/description/tags, TikTok, Instagram and X captions with hashtags) and render the cover (out/cover.jpg); saves out/publish.json and a copy-ready out/publish.md.", schema: id_schema(json!({"cover_at":{"type":"number","description":"second of the short to take the cover frame from"},"cover_text":{"type":"string"},"wait":wait_prop()})) },
         Tool { name: "shorts_publish_pack_save", description: "Save an edited publish pack (same shape shorts_get_publish_pack returns); re-renders the cover when cover_text or cover_at changed.", schema: id_schema(json!({"pack":{"type":"object"}})) },
@@ -165,42 +166,27 @@ pub fn call(name: &str, a: Value) -> Result<Value, StudioError> {
             }
             match a.get("scene").cloned() {
                 Some(scene) if scene.is_object() => to(stickman::save_scene(&id, scene)?),
-                _ => to(jobs::start(&id, "scene", wait(&a), {
-                    let id = id.clone();
-                    move || to(stickman::generate_scene(&id)?)
-                })?),
+                _ => to(jobs::start(&id, "scene", wait(&a), json!({}))?),
             }
         }
         "shorts_voice" => {
             let id = s(&a, "id")?.to_string();
             let only: Vec<String> = a.get("only").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
-            to(jobs::start(&id, "voice", wait(&a), {
-                let id = id.clone();
-                move || to(voice::generate(&id, &only)?)
-            })?)
+            to(jobs::start(&id, "voice", wait(&a), json!({ "only": only }))?)
         }
         "shorts_build" => {
             let id = s(&a, "id")?.to_string();
             if !load(&id)?.style.is_engine() {
                 return Err(StudioError::Validation("papercraft/pixelcore pictures are built by an agent: use shorts_agent_brief, then shorts_finish".into()));
             }
-            to(jobs::start(&id, "build", wait(&a), {
-                let id = id.clone();
-                move || {
-                    let engine = stickman::build(&id)?;
-                    let qa = post::finish(&id)?;
-                    Ok(json!({ "engine": engine, "qa": qa }))
-                }
-            })?)
+            to(jobs::start(&id, "build", wait(&a), json!({}))?)
         }
         "shorts_finish" => {
             let id = s(&a, "id")?.to_string();
-            to(jobs::start(&id, "finish", wait(&a), {
-                let id = id.clone();
-                move || to(post::finish(&id)?)
-            })?)
+            to(jobs::start(&id, "finish", wait(&a), json!({}))?)
         }
         "shorts_job" => to(jobs::view(s(&a, "id")?)?),
+        "shorts_cancel_job" => to(jobs::cancel(s(&a, "id")?)?),
         "shorts_stills" => {
             let id = s(&a, "id")?;
             let ep = load(id)?;
@@ -216,12 +202,8 @@ pub fn call(name: &str, a: Value) -> Result<Value, StudioError> {
         }
         "shorts_publish_pack" => {
             let id = s(&a, "id")?.to_string();
-            let at = a.get("cover_at").and_then(|v| v.as_f64()).map(|v| v as f32);
-            let text = opt(&a, "cover_text").map(String::from);
-            to(jobs::start(&id, "publish-pack", wait(&a), {
-                let id = id.clone();
-                move || to(publish::generate(&id, at, text)?)
-            })?)
+            let args = json!({ "cover_at": a.get("cover_at").cloned().unwrap_or(Value::Null), "cover_text": opt(&a, "cover_text").unwrap_or("") });
+            to(jobs::start(&id, "publish-pack", wait(&a), args)?)
         }
         "shorts_publish_pack_save" => {
             let id = s(&a, "id")?;

@@ -192,8 +192,10 @@ pub struct Job {
     pub started_at: i64,
     pub finished_at: i64,
     pub message: String,
-    /// process that runs it (a job whose process is gone is reported as interrupted)
+    /// process that started it (jobs from before the queue only have this)
     pub pid: u32,
+    /// the job's id in CAStudio's queue (`crate::queue`)
+    pub queue_id: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -459,7 +461,12 @@ pub fn list(project_id: Option<&str>) -> Result<Vec<EpisodeSummary>, StudioError
     let mut out = vec![];
     for e in std::fs::read_dir(shorts_root())?.flatten() {
         let Some(id) = e.file_name().to_str().map(String::from) else { continue };
-        let Ok(ep) = load(&id) else { continue };
+        let Ok(mut ep) = load(&id) else { continue };
+        if ep.job.state == "running"
+            && let Ok(j) = jobs::current(&id)
+        {
+            ep.job = j;
+        }
         if let Some(pid) = project_id {
             if ep.project_id.as_deref() != Some(pid) {
                 continue;
