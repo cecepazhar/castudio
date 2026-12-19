@@ -107,39 +107,3 @@ pub fn generate_reels_script(
 
     Ok(res.text)
 }
-
-pub fn generate_pitchdeck(
-    project_id: Option<String>,
-    company_or_product: &str,
-    problem_and_solution: &str,
-) -> Result<String, StudioError> {
-    let prompt = format!(
-        "Create a 10-slide VC/Client pitchdeck outline for: '{company_or_product}'.\n\
-         Context: {problem_and_solution}\n\n\
-         Generate slides:\n\
-         1. Cover & One-line vision\n\
-         2. The Pain / Problem\n\
-         3. The Solution & Value Prop\n\
-         4. Product Demo & Architecture\n\
-         5. Market Size & Opportunity\n\
-         6. Business Model & Pricing\n\
-         7. Competitive Edge (Unfair advantage)\n\
-         8. Traction & Milestones\n\
-         9. Team & Execution Capability\n\
-         10. The Ask / Next Step.\n\
-         Do not invent fake numbers. Mark missing stats with [ISI: ...].\n\
-         Language: Bahasa Indonesia / English technical blend."
-    );
-
-    let res = generate_completion(GenerateAiRequest {
-        project_id,
-        document_id: None,
-        system_instruction: Some(
-            "You are a YC alumni pitch architect. Direct, evidence-driven, zero fluff.".to_string(),
-        ),
-        user_prompt: prompt,
-        temperature: Some(0.6),
-    })?;
-
-    Ok(res.text)
-}

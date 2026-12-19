@@ -539,7 +539,7 @@ fn today() -> String {
     format!("{} {} {}", d.day(), MONTHS[d.month0() as usize], d.year())
 }
 
-fn builtin_vars(b: &DocBrand) -> BTreeMap<String, String> {
+pub(crate) fn builtin_vars(b: &DocBrand) -> BTreeMap<String, String> {
     let mut m = BTreeMap::new();
     for (k, v) in [
         ("brand", b.name.clone()),
@@ -732,7 +732,7 @@ pub fn render(kind: &str, title: &str, blocks: &[Block], brand: &DocBrand, doc_v
 }
 
 /// The meta `vars` a clone saved (client name and so on), used on the cover and for variables typed in later.
-fn doc_vars(doc: &Document) -> BTreeMap<String, String> {
+pub(crate) fn doc_vars(doc: &Document) -> BTreeMap<String, String> {
     meta_of(doc).get("vars").and_then(Value::as_object).map(|o| o.iter().filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string()))).collect()).unwrap_or_default()
 }
 
@@ -941,5 +941,134 @@ mod tests {
     #[test]
     fn text_is_escaped_and_inline_marks_work() {
         assert_eq!(inline("a <b> **kuat** *miring* `kode`"), "a &lt;b&gt; <strong>kuat</strong> <em>miring</em> <code>kode</code>");
+    }
+}
+
+// ---------- Presentation Studio as tools (`deck_*`) ----------
+
+/// The export of one document in a format: html, pdf or pptx.
+pub fn export_as(doc_id: &str, format: &str) -> Result<PathBuf, StudioError> {
+    match format {
+        "html" => export_html(doc_id),
+        "pdf" => export_pdf(doc_id),
+        "pptx" => crate::pptx::export(doc_id),
+        f => Err(StudioError::Validation(format!("unknown format '{f}' (html, pdf, pptx)"))),
+    }
+}
+
+/// Built-in starters plus every master (template) the projects have, for the template gallery.
+pub fn gallery() -> Result<serde_json::Value, StudioError> {
+    let builtin = json!([
+        { "key": "pitchdeck", "kind": "pitchdeck", "name": "Pitch deck (investor / klien)", "description": "10 slide: masalah, solusi, produk, pasar, model bisnis, traksi, tim, kompetisi, permintaan, kontak", "units": 10 },
+        { "key": "proposal", "kind": "proposal", "name": "Proposal penawaran", "description": "Latar, tujuan, ruang lingkup, jadwal, investasi, syarat, penutup", "units": 7 },
+        { "key": "spk", "kind": "spk", "name": "SPK (Surat Perjanjian Kerja)", "description": "Para pihak, pasal ruang lingkup, nilai dan pembayaran, jangka waktu, hak dan kewajiban, penyelesaian, tanda tangan", "units": 8 },
+    ]);
+    let mut mine = vec![];
+    for p in crate::project::list_projects()? {
+        for kind in KINDS {
+            for d in list(&p.id, kind)?.into_iter().filter(|d| d.template) {
+                mine.push(json!({ "id": d.id, "kind": d.doc_type, "title": d.title, "project_id": p.id, "project": p.title, "units": d.units, "updated_at": d.updated_at }));
+            }
+        }
+    }
+    Ok(json!({ "builtin": builtin, "templates": mine }))
+}
+
+/// Called by the queue for `deck.export`.
+pub fn run_job(ctx: &crate::queue::JobCtx, a: &Value) -> Result<Value, StudioError> {
+    let id = a.get("doc_id").and_then(|v| v.as_str()).ok_or_else(|| StudioError::Validation("missing doc_id".into()))?;
+    let format = a.get("format").and_then(|v| v.as_str()).unwrap_or("pdf");
+    ctx.progress(0.2, &format!("membuat {format}"));
+    let p = export_as(id, format)?;
+    Ok(json!({ "path": p, "format": format, "bytes": std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0) }))
+}
+
+fn tobj(props: Value, required: &[&str]) -> Value {
+    json!({ "type": "object", "properties": props, "required": required })
+}
+
+fn tool(name: &str, d: &str, schema: Value) -> crate::api::Tool {
+    crate::api::Tool { name: name.into(), description: d.into(), schema, studio: "deck" }
+}
+
+pub fn tools() -> Vec<crate::api::Tool> {
+    let kind = json!({ "type": "string", "enum": ["pitchdeck", "proposal", "spk"] });
+    vec![
+        tool("deck_gallery", "The template gallery of Presentation Studio: built-in starters (pitch deck, proposal, SPK) and every master the projects have.", tobj(json!({}), &[])),
+        tool("deck_list", "Decks, proposals and SPKs of a project (masters first). kind filters one kind.", tobj(json!({ "project_id": { "type": "string" }, "kind": kind }), &["project_id"])),
+        tool("deck_get", "One document as Markdown with its kind, master flag, {{variables}} still to fill and [ISI: ...] hints.", tobj(json!({ "doc_id": { "type": "string" } }), &["doc_id"])),
+        tool("deck_starter", "Create a master from a built-in starter (pitchdeck, proposal or spk) in a project, ready to edit.", tobj(json!({ "project_id": { "type": "string" }, "kind": kind, "title": { "type": "string" } }), &["project_id", "kind", "title"])),
+        tool("deck_clone", "Clone a master into a new document: fill {{variables}} with `vars` and optionally let the AI adapt it to `brief` (no invented numbers: they stay [ISI: ...]).", tobj(json!({ "source_id": { "type": "string" }, "title": { "type": "string" }, "vars": { "type": "object" }, "brief": { "type": "string" }, "as_template": { "type": "boolean" } }), &["source_id", "title"])),
+        tool("deck_set_template", "Mark a document as a master (template) or not.", tobj(json!({ "doc_id": { "type": "string" }, "template": { "type": "boolean" } }), &["doc_id", "template"])),
+        tool("deck_brand", "Read the document brand (name, colours, fonts, logo, contact, signer) for a project or the global one, or save it by passing `brand`.", tobj(json!({ "project_id": { "type": "string" }, "brand": { "type": "object" } }), &[])),
+        tool("deck_export", "Export a deck, proposal or SPK as html, pdf (16:9 deck / A4 document, needs Chrome or Edge) or pptx (native, editable PowerPoint). Runs as a queue job.", tobj(json!({ "doc_id": { "type": "string" }, "format": { "type": "string", "enum": ["html", "pdf", "pptx"] }, "wait": crate::api::wait_prop() }), &["doc_id", "format"])),
+    ]
+}
+
+pub fn call(name: &str, a: &Value) -> Result<Value, StudioError> {
+    let s = |k: &str| a.get(k).and_then(|v| v.as_str()).filter(|v| !v.is_empty()).ok_or_else(|| StudioError::Validation(format!("missing string argument '{k}'")));
+    let to = |v: &dyn erased::Ser| -> Result<Value, StudioError> { v.to_value() };
+    match name {
+        "deck_gallery" => gallery(),
+        "deck_list" => {
+            let pid = s("project_id")?;
+            let kinds: Vec<&str> = match a.get("kind").and_then(|v| v.as_str()).filter(|k| !k.is_empty()) {
+                Some(k) => vec![k],
+                None => KINDS.to_vec(),
+            };
+            let mut all = vec![];
+            for k in kinds {
+                all.extend(list(pid, k)?);
+            }
+            to(&all)
+        }
+        "deck_get" => {
+            let id = s("doc_id")?;
+            let d = get_document(id)?;
+            check_kind(&d.doc_type)?;
+            let blocks = get_blocks(id)?;
+            Ok(json!({ "doc_id": d.id, "title": d.title, "kind": d.doc_type, "template": is_template(&d), "markdown": crate::document::blocks_to_markdown(&blocks), "inventory": inventory(id)?, "units": units_of(&d.doc_type, &blocks) }))
+        }
+        "deck_starter" => to(&starter(s("project_id")?, s("kind")?, s("title")?)?),
+        "deck_clone" => {
+            let vars: BTreeMap<String, String> = a.get("vars").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+            to(&clone_doc(s("source_id")?, s("title")?, &vars, a.get("brief").and_then(|v| v.as_str()).unwrap_or(""), a.get("as_template").and_then(|v| v.as_bool()).unwrap_or(false))?)
+        }
+        "deck_set_template" => to(&set_template(s("doc_id")?, a.get("template").and_then(|v| v.as_bool()).unwrap_or(true))?),
+        "deck_brand" => {
+            let pid = a.get("project_id").and_then(|v| v.as_str()).filter(|v| !v.is_empty());
+            if let Some(b) = a.get("brand").filter(|b| b.is_object()) {
+                let brand: DocBrand = serde_json::from_value(b.clone())?;
+                save_brand(pid, &brand)?;
+            }
+            to(&get_brand(pid)?)
+        }
+        "deck_export" => {
+            let id = s("doc_id")?;
+            let format = s("format")?;
+            if !["html", "pdf", "pptx"].contains(&format) {
+                return Err(StudioError::Validation(format!("unknown format '{format}' (html, pdf, pptx)")));
+            }
+            let d = get_document(id)?;
+            check_kind(&d.doc_type)?;
+            let n = crate::queue::NewJob::new("deck.export", format!("{} · {}", format.to_uppercase(), d.title), json!({ "doc_id": id, "format": format })).with_ref(d.project_id.clone());
+            if crate::api::wants_wait(a) {
+                return to(&crate::queue::run_now(n)?);
+            }
+            let j = crate::queue::submit(n)?;
+            crate::api::finish_or_wait(&j.id, a)
+        }
+        _ => Err(StudioError::NotFound(format!("tool {name}"))),
+    }
+}
+
+mod erased {
+    pub trait Ser {
+        fn to_value(&self) -> Result<serde_json::Value, crate::error::StudioError>;
+    }
+    impl<T: serde::Serialize> Ser for T {
+        fn to_value(&self) -> Result<serde_json::Value, crate::error::StudioError> {
+            Ok(serde_json::to_value(self)?)
+        }
     }
 }

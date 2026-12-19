@@ -51,7 +51,6 @@ pub fn run() {
             commands::cmd_generate_ebook_outline,
             commands::cmd_generate_carousel,
             commands::cmd_generate_reels,
-            commands::cmd_generate_pitchdeck,
             // Exports
             commands::cmd_export_markdown,
             commands::cmd_export_html,

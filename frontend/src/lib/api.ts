@@ -131,8 +131,6 @@ export const generateCarousel = (projectId: string | undefined, topic: string, s
 export const generateReels = (projectId: string | undefined, topic: string) =>
   invoke<string>("cmd_generate_reels", { projectId, topic });
 
-export const generatePitchdeck = (projectId: string | undefined, companyName: string, context: string) =>
-  invoke<string>("cmd_generate_pitchdeck", { projectId, companyName, context });
 
 // Exports
 export const exportMarkdown = (documentId: string) =>
@@ -377,7 +375,7 @@ export const pitchInventory = (docId: string) => invoke<PitchInventory>("cmd_pit
 export const pitchClone = (docId: string, title: string, vars: Record<string, string>, brief: string, asTemplate: boolean) =>
   invoke<PitchCloneResult>("cmd_pitch_clone", { docId, title, vars, brief, asTemplate });
 export const pitchRender = (docId: string) => invoke<string>("cmd_pitch_render", { docId });
-export const pitchExport = (docId: string, format: "html" | "pdf") => invoke<string>("cmd_pitch_export", { docId, format });
+export const pitchExport = (docId: string, format: "html" | "pdf" | "pptx") => invoke<string>("cmd_pitch_export", { docId, format });
 export const pitchOpen = (path: string) => invoke<void>("cmd_pitch_open", { path });
 
 // ---------- Convert Studio ----------

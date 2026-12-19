@@ -9,7 +9,7 @@
   import ContentBuilder from "./ContentBuilder.svelte";
 
   // One studio for a family of branded documents: the pitch deck, or the proposal and its SPK.
-  let { projectId, kinds, heading }: { projectId?: string; kinds: { key: PitchKind; label: string; noun: string }[]; heading: string } = $props();
+  let { projectId, kinds, heading, focus }: { projectId?: string; kinds: { key: PitchKind; label: string; noun: string }[]; heading: string; focus?: { kind: PitchKind; id?: string; n: number } } = $props();
 
   let picked = $state<PitchKind | null>(null);
   const kind = $derived<PitchKind>(picked && kinds.some((k) => k.key === picked) ? picked : kinds[0].key);
@@ -42,6 +42,16 @@
   }
 
   $effect(() => { void projectId; void kind; untrack(() => refresh(false)); });
+  // the gallery asks for a kind (and a document) to be shown
+  $effect(() => {
+    const f = focus;
+    if (!f) return;
+    untrack(async () => {
+      picked = f.kind;
+      await refresh(false);
+      if (f.id) await select(f.id);
+    });
+  });
 
   async function act<T>(label: string, f: () => Promise<T>): Promise<T | undefined> {
     busy = label; err = "";
@@ -82,9 +92,9 @@
     if (h) html = h;
   }
 
-  async function exportAs(format: "html" | "pdf") {
+  async function exportAs(format: "html" | "pdf" | "pptx") {
     if (!sel) return;
-    const p = await act(format === "pdf" ? "Mencetak PDF" : "Mengekspor HTML", () => pitchExport(sel!.id, format));
+    const p = await act(format === "pdf" ? "Mencetak PDF" : format === "pptx" ? "Membuat PPTX" : "Mengekspor HTML", () => pitchExport(sel!.id, format));
     if (p) note = { text: `Tersimpan: ${p}`, path: p };
   }
 
@@ -203,6 +213,7 @@
         <button class="btn text-[#F87171]" disabled={!!busy} onclick={remove}>Hapus</button>
         <div class="flex-1"></div>
         <button class="btn" disabled={!!busy} onclick={() => exportAs("html")}>HTML</button>
+        <button class="btn" disabled={!!busy} onclick={() => exportAs("pptx")} title="PowerPoint yang teksnya bisa diedit">PPTX</button>
         <button class="btn-primary" disabled={!!busy} onclick={() => exportAs("pdf")}>Ekspor PDF</button>
       </div>
       {#if busy || err || note}

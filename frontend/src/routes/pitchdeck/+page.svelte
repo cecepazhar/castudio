@@ -1,6 +1,6 @@
 <script lang="ts">
-  import DocStudio from "$lib/components/DocStudio.svelte";
-  import { projectStore } from "$lib/stores/projectStore.svelte";
+  // Pitch Deck and Proposal & SPK are now one menu: Presentation Studio.
+  import { onMount } from "svelte";
+  import { goto } from "$app/navigation";
+  onMount(() => goto("/presentation?kind=pitchdeck", { replaceState: true }));
 </script>
-
-<DocStudio projectId={projectStore.activeProject?.id} heading="Pitch Deck" kinds={[{ key: "pitchdeck", label: "Pitch deck", noun: "pitch deck" }]} />

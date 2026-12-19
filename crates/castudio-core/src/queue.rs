@@ -136,6 +136,7 @@ fn dispatch(ctx: &JobCtx, kind: &str, args: &Value) -> Result<Value, StudioError
         "convert.compose" => crate::compose::run_job(ctx, args),
         "ebook.publish" | "ebook.build" | "ebook.write" => crate::ebook_api::run_job(ctx, kind, args),
         "asset.export" => crate::assets::run_job(ctx, args),
+        "deck.export" => crate::pitch::run_job(ctx, args),
         "test.sleep" => {
             let ms = args.get("ms").and_then(|v| v.as_u64()).unwrap_or(100);
             let t0 = Instant::now();

@@ -16,6 +16,7 @@ pub mod error;
 pub mod export;
 pub mod mcp;
 pub mod paths;
+pub mod pptx;
 pub mod prefs;
 pub mod project;
 pub mod prompt_studio;

@@ -40,12 +40,52 @@ pub fn tools() -> Vec<Tool> {
         .into_iter()
         .map(|x| Tool { name: x.name.into(), description: x.description.into(), schema: x.schema, studio: "shorts" })
         .collect();
+    v.extend(project_tools());
     v.extend(queue_tools());
     v.extend(convert_tools());
     v.extend(crate::ebook_api::tools());
     v.extend(crate::assets::tools());
     v.extend(crate::dashboard::tools());
+    v.extend(crate::pitch::tools());
     v
+}
+
+fn project_tools() -> Vec<Tool> {
+    vec![
+        t("project", "project_list", "Projects (each has a Project Bible every AI call uses: voice, facts, terms, stories, guidelines).", obj(json!({}), &[])),
+        t("project", "project_create", "Create a project.", obj(json!({ "title": { "type": "string" }, "description": { "type": "string" }, "target_audience": { "type": "string" }, "output_language": { "type": "string", "enum": ["id", "en"] }, "default_tone": { "type": "string" } }), &["title"])),
+        t("project", "project_bible", "Read a project's Bible, or save it by passing any of voice_sample, core_facts, key_terms, stories, guidelines.", obj(json!({ "project_id": { "type": "string" }, "voice_sample": { "type": "string" }, "core_facts": { "type": "string" }, "key_terms": { "type": "string" }, "stories": { "type": "string" }, "guidelines": { "type": "string" } }), &["project_id"])),
+    ]
+}
+
+fn call_project(name: &str, a: &Value) -> Result<Value, StudioError> {
+    use crate::project;
+    match name {
+        "project_list" => to(project::list_projects()?),
+        "project_create" => to(project::create_project(project::CreateProjectInput {
+            title: s(a, "title")?.to_string(),
+            description: a.get("description").and_then(|v| v.as_str()).map(String::from),
+            target_audience: a.get("target_audience").and_then(|v| v.as_str()).map(String::from),
+            output_language: a.get("output_language").and_then(|v| v.as_str()).map(String::from),
+            default_tone: a.get("default_tone").and_then(|v| v.as_str()).map(String::from),
+        })?),
+        "project_bible" => {
+            let pid = s(a, "project_id")?;
+            let mut b = project::get_bible(pid)?;
+            let mut changed = false;
+            for (k, field) in [("voice_sample", &mut b.voice_sample), ("core_facts", &mut b.core_facts), ("key_terms", &mut b.key_terms), ("stories", &mut b.stories), ("guidelines", &mut b.guidelines)] {
+                if let Some(v) = a.get(k).and_then(|v| v.as_str()) {
+                    *field = v.to_string();
+                    changed = true;
+                }
+            }
+            if changed {
+                b = project::save_bible(b)?;
+            }
+            to(b)
+        }
+        _ => Err(StudioError::NotFound(format!("tool {name}"))),
+    }
 }
 
 fn queue_tools() -> Vec<Tool> {
@@ -112,10 +152,12 @@ pub fn call(name: &str, a: Value) -> Result<Value, StudioError> {
     match name {
         n if n.starts_with("shorts_") => crate::shorts::api::call(n, a),
         n if n.starts_with("queue_") => call_queue(n, &a),
+        n if n.starts_with("project_") => call_project(n, &a),
         n if n.starts_with("convert_") => call_convert(n, &a),
         n if n.starts_with("ebook_") => crate::ebook_api::call(n, &a),
         n if n.starts_with("asset_") => crate::assets::call(n, &a),
         n if n.starts_with("dashboard_") => crate::dashboard::call(n, &a),
+        n if n.starts_with("deck_") => crate::pitch::call(n, &a),
         _ => Err(StudioError::NotFound(format!("tool {name}"))),
     }
 }
@@ -186,7 +228,7 @@ mod tests {
     use super::*;
 
     /// studios that already have tools (grows with each task)
-    const STUDIOS_DONE: &[&str] = &["shorts", "queue", "convert", "ebook", "asset", "dashboard"];
+    const STUDIOS_DONE: &[&str] = &["shorts", "queue", "convert", "ebook", "asset", "dashboard", "deck", "project"];
 
     #[test]
     fn every_tool_has_a_unique_name_and_an_object_schema() {

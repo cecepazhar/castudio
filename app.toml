@@ -76,18 +76,11 @@ icon = "book"
 description = "Penyusunan Bab E-Book & Ekspor EPUB/HTML"
 
 [[menus]]
-key = "pitchdeck"
-label = "Pitch Deck"
-href = "/pitchdeck"
+key = "presentation"
+label = "Presentation Studio"
+href = "/presentation"
 icon = "presentation"
-description = "Pitch deck ber-brand sendiri: master, clone, ekspor PDF"
-
-[[menus]]
-key = "proposal"
-label = "Proposal & SPK"
-href = "/proposal"
-icon = "file-text"
-description = "Proposal dan SPK ber-brand sendiri: master, clone, ekspor PDF"
+description = "Pitch deck, proposal, SPK ber-brand: galeri template, clone, ekspor PDF & PPTX"
 
 [[menus]]
 key = "convert"

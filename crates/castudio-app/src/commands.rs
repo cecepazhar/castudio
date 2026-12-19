@@ -19,7 +19,6 @@ use castudio_core::prompt_studio::{
 use castudio_core::templates::{
     generate_ebook_outline as tmpl_ebook,
     generate_instagram_carousel as tmpl_carousel,
-    generate_pitchdeck as tmpl_pitchdeck,
     generate_reels_script as tmpl_reels,
 };
 use tauri::Window;
@@ -153,17 +152,6 @@ pub async fn cmd_generate_reels(
     topic: String,
 ) -> Result<String, StudioError> {
     tokio::task::spawn_blocking(move || tmpl_reels(project_id, &topic))
-        .await
-        .map_err(|e| StudioError::Ai(e.to_string()))?
-}
-
-#[tauri::command]
-pub async fn cmd_generate_pitchdeck(
-    project_id: Option<String>,
-    company_name: String,
-    context: String,
-) -> Result<String, StudioError> {
-    tokio::task::spawn_blocking(move || tmpl_pitchdeck(project_id, &company_name, &context))
         .await
         .map_err(|e| StudioError::Ai(e.to_string()))?
 }
@@ -682,6 +670,7 @@ pub async fn cmd_pitch_export(doc_id: String, format: String) -> Result<String, 
         let p = match format.as_str() {
             "html" => castudio_core::pitch::export_html(&doc_id)?,
             "pdf" => castudio_core::pitch::export_pdf(&doc_id)?,
+            "pptx" => castudio_core::pptx::export(&doc_id)?,
             f => return Err(StudioError::Validation(format!("unknown format '{f}'"))),
         };
         Ok(p.to_string_lossy().to_string())
