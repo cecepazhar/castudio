@@ -247,6 +247,8 @@ pub struct BookMeta {
     /// id | en
     pub lang: String,
     pub tags: Vec<String>,
+    /// a cover picture for CAStudio's own EPUB/HTML export (e.g. from the Asset Library); fathbook draws its own cover
+    pub cover_image: String,
 }
 
 impl Default for BookMeta {
@@ -267,6 +269,7 @@ impl Default for BookMeta {
             contact: String::new(),
             lang: "id".into(),
             tags: vec![],
+            cover_image: String::new(),
         }
     }
 }
@@ -406,8 +409,12 @@ fn blocks_to_book_md(blocks: &[Block], skip: &[String], warnings: &mut Vec<Strin
             }
             "quote" => out.push_str(&format!("{}\n\n", quote_lines(c))),
             "callout" => {
-                let (kind, body) = match KEYWORD.captures(c) {
-                    Some(k) => {
+                // the kind chosen in the editor (meta {"kind": "TIP"}) wins over a "TIP:" prefix in the text
+                let chosen = serde_json::from_str::<Value>(&b.meta).ok().and_then(|m| m.get("kind").and_then(|k| k.as_str()).map(|k| k.to_uppercase()));
+                let (kind, body) = match (chosen.as_deref(), KEYWORD.captures(c)) {
+                    (Some(k @ ("TIP" | "WARNING" | "DANGER" | "NOTE" | "LETTER")), m) => (k, m.map(|m| m[2].trim().to_string()).unwrap_or_else(|| c.to_string())),
+                    (_, m) => match m {
+                        Some(k) => {
                         let kind = match k[1].to_uppercase().as_str() {
                             "TIP" | "TIPS" => "TIP",
                             "WARNING" | "PERINGATAN" => "WARNING",
@@ -418,6 +425,7 @@ fn blocks_to_book_md(blocks: &[Block], skip: &[String], warnings: &mut Vec<Strin
                         (kind, k[2].trim().to_string())
                     }
                     None => ("NOTE", c.to_string()),
+                    },
                 };
                 out.push_str(&format!("> [!{kind}]\n{}\n\n", quote_lines(&body)));
             }

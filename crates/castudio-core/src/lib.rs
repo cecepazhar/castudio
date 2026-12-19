@@ -10,6 +10,7 @@ pub mod db;
 pub mod document;
 pub mod ebook;
 pub mod ebook_api;
+pub mod ebook_write;
 pub mod pitch;
 pub mod error;
 pub mod export;

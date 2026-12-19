@@ -258,6 +258,8 @@ pub fn save_blocks(document_id: &str, blocks: Vec<Block>) -> Result<Vec<Block>, 
     )?;
 
     tx.commit()?;
+    // release the connection before reading back: the lock is not re-entrant
+    drop(conn);
     get_blocks(document_id)
 }
 
@@ -295,7 +297,16 @@ pub fn blocks_to_markdown(blocks: &[Block]) -> String {
                 md.push('\n');
             }
             "callout" => {
-                md.push_str(&format!("> **INFO:** {}\n\n", b.content.trim()));
+                // "> TIP: ..." / "> WARNING: ..." / "> DANGER: ..." / "> NOTE: ...": the kind from the editor
+                // (meta {"kind"}) or the text's own prefix
+                let chosen = serde_json::from_str::<serde_json::Value>(&b.meta).ok().and_then(|m| m.get("kind").and_then(|k| k.as_str()).map(|k| k.to_uppercase()));
+                let text = b.content.trim();
+                let has_prefix = ["TIP:", "TIPS:", "WARNING:", "DANGER:", "NOTE:", "CATATAN:", "PERINGATAN:", "BAHAYA:"].iter().any(|p| text.to_uppercase().starts_with(p));
+                match chosen.as_deref() {
+                    Some(k @ ("TIP" | "WARNING" | "DANGER" | "NOTE")) if !has_prefix => md.push_str(&format!("> {k}: {text}\n\n")),
+                    _ if has_prefix => md.push_str(&format!("> {text}\n\n")),
+                    _ => md.push_str(&format!("> NOTE: {text}\n\n")),
+                }
             }
             "stat" => {
                 md.push_str(&format!("**[METRIC: {}]**\n\n", b.content.trim()));

@@ -29,7 +29,13 @@ pub fn tools() -> Vec<Tool> {
         t("ebook_status", "The project's book folder in the repo and the files built so far (PDF, DOCX, cover).", obj(json!({ "project_id": pid }), &["project_id"])),
         t("ebook_books", "Books in the fathbook repo.", obj(json!({}), &[])),
         t("ebook_import", "Import a book folder from the repo as chapters of a project.", obj(json!({ "project_id": pid, "slug": { "type": "string" } }), &["project_id", "slug"])),
-        t("ebook_export", "Export the whole book (all chapters in order) as epub, html or md into CAStudio's export folder.", obj(json!({ "project_id": pid, "format": { "type": "string", "enum": ["epub", "html", "md"] } }), &["project_id", "format"])),
+        t("ebook_export", "Export the whole book (all chapters in order, with the cover picture when one is set) as epub, html or md into CAStudio's export folder.", obj(json!({ "project_id": pid, "format": { "type": "string", "enum": ["epub", "html", "md"] } }), &["project_id", "format"])),
+        t("ebook_outline", "Draft a book outline with CAStudio's AI (Project Bible included): Markdown with one heading per chapter and 3-4 bullet notes each. Creates nothing; pass it to ebook_plan.", obj(json!({ "project_id": pid, "topic": { "type": "string" }, "chapters": { "type": "integer", "description": "default 8" } }), &["project_id", "topic"])),
+        t("ebook_plan", "Turn an outline (headings like '## Bab 1: ...' or a numbered list, with bullet notes) into chapters holding their notes. Chapters whose title already exists are skipped.", obj(json!({ "project_id": pid, "outline": { "type": "string" } }), &["project_id", "outline"])),
+        t("ebook_write_chapter", "Write one chapter with CAStudio's AI from the book's table of contents and the chapter's notes (queue job 'ebook.write'). The draft is saved under ebook-drafts; it replaces the chapter when the chapter only holds notes (<= 150 words) or when apply is true (the old text is saved first). Facts the Bible does not give come out as [ISI: ...].", obj(json!({ "doc_id": { "type": "string" }, "words": { "type": "integer", "description": "about how many words (default 1500)" }, "brief": { "type": "string", "description": "extra instruction for this chapter" }, "apply": { "type": "boolean" }, "wait": crate::api::wait_prop() }), &["doc_id"])),
+        t("ebook_apply_draft", "Use a draft ebook_write_chapter saved (its `draft` path) as the chapter's text; the current text is saved first.", obj(json!({ "doc_id": { "type": "string" }, "draft": { "type": "string" } }), &["doc_id", "draft"])),
+        t("ebook_write_all", "Queue ebook_write_chapter for every chapter that still only holds notes (<= 150 words), in book order.", obj(json!({ "project_id": pid, "words": { "type": "integer" } }), &["project_id"])),
+        t("ebook_cover", "Set the cover picture for CAStudio's EPUB/HTML export from the CAForge Asset Library (asset: id or forge:<id>) or a file path; it is copied into CAStudio's data folder. Empty path clears it.", obj(json!({ "project_id": pid, "asset": { "type": "string" }, "path": { "type": "string" } }), &["project_id"])),
     ]
 }
 
@@ -117,6 +123,56 @@ pub fn call(name: &str, a: &Value) -> Result<Value, StudioError> {
         }
         "ebook_books" => to(ebook::list_books()?),
         "ebook_import" => to(ebook::import_book(s(a, "project_id")?, s(a, "slug")?)?),
+        "ebook_outline" => {
+            let n = a.get("chapters").and_then(|v| v.as_u64()).unwrap_or(8).clamp(2, 30) as usize;
+            let text = crate::templates::generate_ebook_outline(Some(s(a, "project_id")?.to_string()), s(a, "topic")?, n)?;
+            Ok(json!({ "outline": text, "chapters_found": crate::ebook_write::parse_outline(&text).len() }))
+        }
+        "ebook_plan" => to(crate::ebook_write::plan(s(a, "project_id")?, s(a, "outline")?)?),
+        "ebook_write_chapter" => {
+            let doc = crate::document::get_document(s(a, "doc_id")?)?;
+            let n = NewJob::new("ebook.write", format!("Tulis bab · {}", doc.title), json!({ "doc_id": doc.id, "words": a.get("words").cloned().unwrap_or(json!(1500)), "brief": a.get("brief").cloned().unwrap_or(json!("")), "apply": a.get("apply").cloned().unwrap_or(json!(false)) })).with_ref(doc.project_id.clone());
+            submit(n, a)
+        }
+        "ebook_apply_draft" => crate::ebook_write::apply_draft(s(a, "doc_id")?, s(a, "draft")?),
+        "ebook_write_all" => {
+            let pid = s(a, "project_id")?;
+            let mut jobs = vec![];
+            for d in ebook::chapters(pid)? {
+                let md = crate::document::blocks_to_markdown(&crate::document::get_blocks(&d.id)?);
+                if md.split_whitespace().count() > crate::ebook_write::NOTES_ONLY_WORDS {
+                    continue;
+                }
+                let n = NewJob::new("ebook.write", format!("Tulis bab · {}", d.title), json!({ "doc_id": d.id, "words": a.get("words").cloned().unwrap_or(json!(1500)), "brief": "", "apply": false })).with_ref(pid);
+                jobs.push(queue::submit(n)?);
+            }
+            Ok(json!({ "queued": jobs.len(), "jobs": jobs }))
+        }
+        "ebook_cover" => {
+            let pid = s(a, "project_id")?;
+            let mut meta = ebook::get_meta(pid)?;
+            let dest = crate::paths::data_dir().join("ebook").join(pid);
+            if let Some(asset) = a.get("asset").and_then(|v| v.as_str()).filter(|v| !v.is_empty()) {
+                let u = crate::assets::use_asset(asset, None, "ebook", pid, Some(&dest))?;
+                meta.cover_image = u.copied_to.clone().unwrap_or(u.path.clone());
+            } else {
+                let p = a.get("path").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+                if p.is_empty() {
+                    meta.cover_image.clear();
+                } else {
+                    let src = std::path::PathBuf::from(&p);
+                    if !src.is_file() {
+                        return Err(StudioError::NotFound(p));
+                    }
+                    std::fs::create_dir_all(&dest)?;
+                    let to_path = dest.join(src.file_name().unwrap_or_default());
+                    std::fs::copy(&src, &to_path)?;
+                    meta.cover_image = to_path.to_string_lossy().into();
+                }
+            }
+            ebook::save_meta(pid, &meta)?;
+            Ok(json!({ "cover_image": meta.cover_image }))
+        }
         "ebook_export" => {
             let p = crate::book_export::export_book(s(a, "project_id")?, s(a, "format")?)?;
             Ok(json!({ "path": p }))
@@ -135,14 +191,16 @@ fn submit(n: NewJob, a: &Value) -> Result<Value, StudioError> {
 
 /// Called by the queue for `ebook.*` jobs.
 pub fn run_job(ctx: &JobCtx, kind: &str, a: &Value) -> Result<Value, StudioError> {
-    let pid = s(a, "project_id")?;
+    let pid = || s(a, "project_id");
     match kind {
         "ebook.publish" => {
+            let pid = pid()?;
             ctx.progress(0.1, "menulis bab ke repo");
             let meta = ebook::get_meta(pid)?;
             to(ebook::publish(pid, meta, a.get("force").and_then(|v| v.as_bool()).unwrap_or(false))?)
         }
         "ebook.build" => {
+            let pid = pid()?;
             ctx.progress(0.05, "menjalankan engine fathbook");
             let targets: Option<Vec<String>> = a.get("targets").and_then(|v| serde_json::from_value(v.clone()).ok());
             let r = ebook::build(pid, targets)?;
@@ -151,6 +209,7 @@ pub fn run_job(ctx: &JobCtx, kind: &str, a: &Value) -> Result<Value, StudioError
             }
             to(r)
         }
+        "ebook.write" => crate::ebook_write::run_job(ctx, a),
         k => Err(StudioError::NotFound(format!("job kind {k}"))),
     }
 }

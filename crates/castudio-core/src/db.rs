@@ -5,7 +5,15 @@ use std::sync::OnceLock;
 
 static DB_POOL: OnceLock<parking_lot::Mutex<Connection>> = OnceLock::new();
 
+static INIT: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
 pub fn get_connection() -> Result<&'static parking_lot::Mutex<Connection>, StudioError> {
+    if let Some(pool) = DB_POOL.get() {
+        return Ok(pool);
+    }
+    // one opener at a time: two threads opening at once would run the schema DDL on two connections and one
+    // would fail with "database is locked"
+    let _guard = INIT.lock();
     if let Some(pool) = DB_POOL.get() {
         return Ok(pool);
     }

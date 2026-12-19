@@ -216,6 +216,22 @@ pub fn write_html(title: &str, author: &str, lang: &str, ch: &[Chapter]) -> Stri
 }
 
 pub fn write_epub(path: &std::path::Path, title: &str, author: &str, lang: &str, ch: &[Chapter]) -> Result<(), StudioError> {
+    write_epub_with_cover(path, title, author, lang, ch, None)
+}
+
+fn image_type(p: &std::path::Path) -> Option<(&'static str, &'static str)> {
+    match p.extension().map(|e| e.to_string_lossy().to_lowercase()).as_deref() {
+        Some("jpg") | Some("jpeg") => Some(("jpg", "image/jpeg")),
+        Some("png") => Some(("png", "image/png")),
+        Some("webp") => Some(("webp", "image/webp")),
+        Some("gif") => Some(("gif", "image/gif")),
+        _ => None,
+    }
+}
+
+/// EPUB 3 with an optional cover picture (manifest `cover-image`, a cover page first in the spine).
+pub fn write_epub_with_cover(path: &std::path::Path, title: &str, author: &str, lang: &str, ch: &[Chapter], cover: Option<&std::path::Path>) -> Result<(), StudioError> {
+    let cover = cover.filter(|c| c.is_file()).and_then(|c| image_type(c).map(|t| (c, t)));
     let z = |e: zip::result::ZipError| StudioError::Export(e.to_string());
     let f = std::fs::File::create(path)?;
     let mut zip = zip::ZipWriter::new(f);
@@ -228,14 +244,19 @@ pub fn write_epub(path: &std::path::Path, title: &str, author: &str, lang: &str,
 <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#)?;
     let uid = uuid::Uuid::new_v4();
     let modified = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ");
-    let manifest: String = (1..=ch.len()).map(|i| format!("<item id=\"c{i}\" href=\"c{i}.xhtml\" media-type=\"application/xhtml+xml\"/>")).collect();
+    let mut manifest: String = (1..=ch.len()).map(|i| format!("<item id=\"c{i}\" href=\"c{i}.xhtml\" media-type=\"application/xhtml+xml\"/>")).collect();
+    let mut spine_head = String::new();
+    if let Some((_, (ext, mime))) = cover {
+        manifest.push_str(&format!("<item id=\"cover-img\" href=\"cover.{ext}\" media-type=\"{mime}\" properties=\"cover-image\"/><item id=\"cover\" href=\"cover.xhtml\" media-type=\"application/xhtml+xml\"/>"));
+        spine_head.push_str("<itemref idref=\"cover\"/>");
+    }
     let spine: String = (1..=ch.len()).map(|i| format!("<itemref idref=\"c{i}\"/>")).collect();
     let opf = format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="pub-id" xml:lang="{lang}">
 <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="pub-id">urn:uuid:{uid}</dc:identifier><dc:title>{t}</dc:title><dc:creator>{a}</dc:creator><dc:language>{lang}</dc:language><meta property="dcterms:modified">{modified}</meta></metadata>
 <manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="css" href="style.css" media-type="text/css"/><item id="title" href="title.xhtml" media-type="application/xhtml+xml"/>{manifest}</manifest>
-<spine><itemref idref="title"/><itemref idref="nav"/>{spine}</spine>
+<spine>{spine_head}<itemref idref="title"/><itemref idref="nav"/>{spine}</spine>
 </package>"#,
         t = esc(title),
         a = esc(if author.is_empty() { "CAStudio" } else { author })
@@ -247,6 +268,12 @@ pub fn write_epub(path: &std::path::Path, title: &str, author: &str, lang: &str,
     let page = |t: &str, body: &str, extra_ns: &str| {
         format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\"{extra_ns} xml:lang=\"{lang}\" lang=\"{lang}\"><head><meta charset=\"utf-8\"/><title>{}</title><link rel=\"stylesheet\" type=\"text/css\" href=\"style.css\"/></head><body>{body}</body></html>", esc(t))
     };
+    if let Some((src, (ext, _))) = cover {
+        zip.start_file(format!("OEBPS/cover.{ext}"), stored).map_err(z)?;
+        zip.write_all(&std::fs::read(src)?)?;
+        zip.start_file("OEBPS/cover.xhtml", deflate).map_err(z)?;
+        zip.write_all(page(title, &format!("<div style=\"text-align:center\"><img src=\"cover.{ext}\" alt=\"{}\" style=\"max-width:100%;max-height:100%\"/></div>", esc(title)), "").as_bytes())?;
+    }
     zip.start_file("OEBPS/title.xhtml", deflate).map_err(z)?;
     zip.write_all(page(title, &format!("<div class=\"title\"><h1>{}</h1><p>{}</p></div>", esc(title), esc(author)), "").as_bytes())?;
     let toc: String = ch.iter().enumerate().map(|(i, c)| format!("<li><a href=\"c{}.xhtml\">{}</a></li>", i + 1, esc(&c.title))).collect();
@@ -282,9 +309,18 @@ pub fn export_book(project_id: &str, format: &str) -> Result<PathBuf, StudioErro
         path = dir.join(format!("{stem} ({n}).{ext}"));
         n += 1;
     }
+    let cover = meta.as_ref().map(|m| PathBuf::from(&m.cover_image)).filter(|p| !p.as_os_str().is_empty() && p.is_file());
     match ext {
-        "epub" => write_epub(&path, &title, &author, &lang, &ch)?,
-        "html" => std::fs::write(&path, write_html(&title, &author, &lang, &ch))?,
+        "epub" => write_epub_with_cover(&path, &title, &author, &lang, &ch, cover.as_deref())?,
+        "html" => {
+            let mut html = write_html(&title, &author, &lang, &ch);
+            if let Some(c) = cover.as_deref().filter(|c| image_type(c).is_some()) {
+                let name = format!("{}-cover.{}", path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(), image_type(c).map(|t| t.0).unwrap_or("jpg"));
+                std::fs::copy(c, dir.join(&name))?;
+                html = html.replacen("<div class=\"title\">", &format!("<div class=\"title\"><img src=\"{}\" alt=\"cover\" style=\"max-width:60%\"/>", esc(&name)), 1);
+            }
+            std::fs::write(&path, html)?
+        }
         _ => std::fs::write(&path, write_markdown(&title, &author, &ch))?,
     }
     Ok(path)
@@ -313,16 +349,19 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("b.epub");
         let ch = vec![Chapter { title: "Bab 1 & Awal".into(), markdown: "Halo **dunia**.".into() }, Chapter { title: "Bab 2".into(), markdown: "- a\n- b".into() }];
-        write_epub(&p, "Buku <Uji>", "Cecep", "id", &ch).unwrap();
+        let cover = dir.join("c.png");
+        std::fs::write(&cover, b"\x89PNG fake").unwrap();
+        write_epub_with_cover(&p, "Buku <Uji>", "Cecep", "id", &ch, Some(&cover)).unwrap();
         let mut z = zip::ZipArchive::new(std::fs::File::open(&p).unwrap()).unwrap();
         assert_eq!(z.by_index(0).unwrap().name(), "mimetype");
         assert_eq!(z.by_index(0).unwrap().compression(), zip::CompressionMethod::Stored);
-        for f in ["META-INF/container.xml", "OEBPS/content.opf", "OEBPS/nav.xhtml", "OEBPS/c1.xhtml", "OEBPS/c2.xhtml", "OEBPS/title.xhtml", "OEBPS/style.css"] {
+        for f in ["META-INF/container.xml", "OEBPS/content.opf", "OEBPS/nav.xhtml", "OEBPS/c1.xhtml", "OEBPS/c2.xhtml", "OEBPS/title.xhtml", "OEBPS/style.css", "OEBPS/cover.png", "OEBPS/cover.xhtml"] {
             assert!(z.by_name(f).is_ok(), "missing {f}");
         }
         let mut opf = String::new();
         z.by_name("OEBPS/content.opf").unwrap().read_to_string(&mut opf).unwrap();
         assert!(opf.contains("dcterms:modified") && opf.contains("properties=\"nav\"") && opf.contains("Buku &lt;Uji&gt;"));
+        assert!(opf.contains("properties=\"cover-image\"") && opf.contains("<spine><itemref idref=\"cover\"/>"));
         let mut c1 = String::new();
         z.by_name("OEBPS/c1.xhtml").unwrap().read_to_string(&mut c1).unwrap();
         assert!(c1.contains("Bab 1 &amp; Awal") && c1.contains("<strong>dunia</strong>"));

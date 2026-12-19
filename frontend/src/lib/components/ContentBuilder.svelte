@@ -68,6 +68,23 @@
     }
   }
 
+  // Callout kinds (TIP / WARNING / DANGER / NOTE), kept in the block's meta as {"kind": "..."}; books and exports use it.
+  const CALLOUTS = [
+    { k: "NOTE", label: "Catatan", icon: "💡" },
+    { k: "TIP", label: "Tip", icon: "✅" },
+    { k: "WARNING", label: "Peringatan", icon: "⚠️" },
+    { k: "DANGER", label: "Bahaya", icon: "⛔" },
+  ];
+  function calloutKind(b: { meta: string }): string {
+    try { const k = JSON.parse(b.meta || "{}").kind; return CALLOUTS.some((c) => c.k === k) ? k : "NOTE"; } catch { return "NOTE"; }
+  }
+  function setCalloutKind(b: { meta: string }, k: string) {
+    let m: Record<string, unknown> = {};
+    try { m = JSON.parse(b.meta || "{}") || {}; } catch { m = {}; }
+    b.meta = JSON.stringify({ ...m, kind: k });
+    handleSaveBlocks();
+  }
+
   function updateRawMarkdownFromBlocks() {
     rawMarkdown = blocks
       .map((b) => {
@@ -76,7 +93,7 @@
           return `${"#".repeat(lvl)} ${b.content}`;
         }
         if (b.block_type === "quote") return `> ${b.content}`;
-        if (b.block_type === "callout") return `> **INFO:** ${b.content}`;
+        if (b.block_type === "callout") return `> ${calloutKind(b)}: ${b.content}`;
         if (b.block_type === "stat") return `**[METRIC: ${b.content}]**`;
         if (b.block_type === "slide_break") return `---`;
         if (b.block_type === "code") return `\`\`\`\n${b.content}\n\`\`\``;
@@ -281,7 +298,12 @@
               </div>
             {:else if block.block_type === "callout"}
               <div class="bg-[#1E1B4B]/40 border border-[#4338CA]/40 rounded-lg p-3 text-[#C7D2FE] flex gap-3">
-                <span class="text-lg">💡</span>
+                <div class="flex flex-col items-center gap-1 shrink-0">
+                  <span class="text-lg">{CALLOUTS.find((c) => c.k === calloutKind(block))?.icon}</span>
+                  <select class="bg-[#111116] border border-[#272732] rounded text-[10px] px-1" value={calloutKind(block)} onchange={(e) => setCalloutKind(block, (e.target as HTMLSelectElement).value)} title="Jenis callout">
+                    {#each CALLOUTS as c}<option value={c.k}>{c.label}</option>{/each}
+                  </select>
+                </div>
                 <textarea
                   bind:value={block.content}
                   onblur={handleSaveBlocks}
