@@ -273,7 +273,7 @@ pub fn stats(fresh: bool, recheck: bool) -> Result<Value, StudioError> {
         "presentation": docs["presentation"].clone(),
         "projects": { "count": docs["projects"].clone(), "documents": docs["documents"].clone(), "by_type": docs["by_type"].clone() },
         "convert": convert_stats(),
-        "audio": { "jobs": kind_totals("audio.") },
+        "audio": { "jobs": kind_totals("audio."), "library": crate::audio::library_stats() },
         "ebook_jobs": kind_totals("ebook."),
         "deck_jobs": kind_totals("deck."),
         "assets": crate::assets::status(),

@@ -139,6 +139,9 @@ pub fn run() {
             {
                 use tauri::Manager;
                 let _ = app.asset_protocol_scope().allow_directory(castudio_core::shorts::shorts_root(), true);
+                // Audio Studio's library, and converted / exported files the pages play or show
+                let _ = app.asset_protocol_scope().allow_directory(castudio_core::audio::root(), true);
+                let _ = app.asset_protocol_scope().allow_directory(castudio_core::convert::default_out_dir(), true);
                 // and images/sounds from the CAForge asset folder (Asset Library), when its disk is plugged in
                 let loc = castudio_core::assets::locate();
                 if let (true, Some(root)) = (loc.mounted, loc.root) {

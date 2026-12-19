@@ -62,6 +62,12 @@
       icon: "M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z",
     },
     {
+      key: "audio",
+      label: "Audio Studio",
+      href: "/audio",
+      icon: "M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3",
+    },
+    {
       key: "convert",
       label: "Convert Studio",
       href: "/convert",

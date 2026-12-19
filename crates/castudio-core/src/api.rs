@@ -47,6 +47,7 @@ pub fn tools() -> Vec<Tool> {
     v.extend(crate::assets::tools());
     v.extend(crate::dashboard::tools());
     v.extend(crate::pitch::tools());
+    v.extend(crate::audio::tools());
     v
 }
 
@@ -158,6 +159,7 @@ pub fn call(name: &str, a: Value) -> Result<Value, StudioError> {
         n if n.starts_with("asset_") => crate::assets::call(n, &a),
         n if n.starts_with("dashboard_") => crate::dashboard::call(n, &a),
         n if n.starts_with("deck_") => crate::pitch::call(n, &a),
+        n if n.starts_with("audio_") => crate::audio::call(n, &a),
         _ => Err(StudioError::NotFound(format!("tool {name}"))),
     }
 }
@@ -228,7 +230,7 @@ mod tests {
     use super::*;
 
     /// studios that already have tools (grows with each task)
-    const STUDIOS_DONE: &[&str] = &["shorts", "queue", "convert", "ebook", "asset", "dashboard", "deck", "project"];
+    const STUDIOS_DONE: &[&str] = &["shorts", "queue", "convert", "ebook", "asset", "dashboard", "deck", "project", "audio"];
 
     #[test]
     fn every_tool_has_a_unique_name_and_an_object_schema() {

@@ -83,6 +83,13 @@ icon = "presentation"
 description = "Pitch deck, proposal, SPK ber-brand: galeri template, clone, ekspor PDF & PPTX"
 
 [[menus]]
+key = "audio"
+label = "Audio Studio"
+href = "/audio"
+icon = "music"
+description = "Audio book dari bab E-Book, sound effect, musik: MP3 + WAV"
+
+[[menus]]
 key = "convert"
 label = "Convert Studio"
 href = "/convert"
