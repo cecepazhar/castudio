@@ -76,7 +76,8 @@ export const agentSave = (settings: AgentSettings) => invoke<void>("cmd_agent_se
 export const agentModels = () => invoke<string[]>("cmd_agent_models");
 export const chatSend = (message: string, sessionId?: string, episodeId?: string, projectId?: string) =>
   invoke<ChatReply>("cmd_shorts_chat", { sessionId: sessionId ?? null, episodeId: episodeId ?? null, projectId: projectId ?? null, message });
-export const connectInfo = () => invoke<{ mcp_command: string; http_base: string; http_token: string; shorts_dir: string }>("cmd_shorts_connect_info");
+export interface ConnectInfo { mcp_command: string; http_base: string; api_base: string; mcp_http_url: string; bind: string; http_token: string; shorts_dir: string; tools: number }
+export const connectInfo = () => invoke<ConnectInfo>("cmd_shorts_connect_info");
 export const exportFile = (src: string, dest: string) => invoke<void>("cmd_shorts_export_file", { src, dest });
 export const readText = (path: string) => invoke<string>("cmd_shorts_read_text", { path });
 export const reveal = (path: string) => invoke<void>("cmd_shorts_reveal", { path });

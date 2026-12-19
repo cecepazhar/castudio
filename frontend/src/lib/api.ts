@@ -409,3 +409,6 @@ export const convertStart = (files: string[], target: string, options: ConvertOp
 export const convertStatus = (id: string) => invoke<ConvertJob>("cmd_convert_status", { id });
 export const convertCancel = (id: string) => invoke<void>("cmd_convert_cancel", { id });
 export const convertOpen = (path: string) => invoke<void>("cmd_convert_open", { path });
+
+// ---------- Any CAStudio tool (same surface as MCP / REST) ----------
+export const call = <T = any>(tool: string, args: Record<string, unknown> = {}) => invoke<T>("cmd_call", { tool, args });

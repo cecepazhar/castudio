@@ -132,6 +132,7 @@ fn dispatch(ctx: &JobCtx, kind: &str, args: &Value) -> Result<Value, StudioError
     match kind {
         k if k.starts_with("shorts.") => crate::shorts::jobs::run(ctx, &k["shorts.".len()..], args),
         "convert.batch" => crate::convert::run_job(ctx, args),
+        "ebook.publish" | "ebook.build" | "ebook.write" => crate::ebook_api::run_job(ctx, kind, args),
         "test.sleep" => {
             let ms = args.get("ms").and_then(|v| v.as_u64()).unwrap_or(100);
             let t0 = Instant::now();
@@ -562,6 +563,18 @@ fn claim(lane: &str, limit: u32) -> Result<Option<QueueJob>, StudioError> {
 }
 
 static WORKERS: OnceLock<()> = OnceLock::new();
+static DRAINING: AtomicBool = AtomicBool::new(false);
+
+/// Stop claiming new jobs in this process and wait (up to `timeout`) for the ones it is running to finish.
+/// A stdio MCP server calls this when its client closes stdin, so it never leaves a job half-recorded.
+pub fn drain(timeout: Duration) -> usize {
+    DRAINING.store(true, Ordering::SeqCst);
+    let t0 = Instant::now();
+    while !local_flags().lock().is_empty() && t0.elapsed() < timeout {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    local_flags().lock().len()
+}
 
 /// Start this process's dispatcher (once). The app and the `castudio-mcp` server call it; one-shot CLI calls do not.
 pub fn start_workers() {
@@ -570,6 +583,10 @@ pub fn start_workers() {
             .name("castudio-queue".into())
             .spawn(|| {
                 loop {
+                    if DRAINING.load(Ordering::SeqCst) {
+                        std::thread::sleep(TICK);
+                        continue;
+                    }
                     let _ = reap_stale();
                     let lim = limits();
                     for lane in LANES {

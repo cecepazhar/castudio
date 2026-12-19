@@ -6,9 +6,10 @@ fn main() {
         println!("castudio {}", env!("CARGO_PKG_VERSION"));
         return;
     }
-    // `castudio mcp`: serve Shorts Studio to Claude Code / Hermes over stdio instead of opening the window
+    // `castudio mcp`: serve CAStudio to Claude Code / Hermes / OpenClaw over stdio instead of opening the window
     if args.get(1).map(String::as_str) == Some("mcp") {
-        castudio_core::shorts::mcp::serve();
+        castudio_core::queue::start_workers();
+        castudio_core::mcp::serve();
         return;
     }
     castudio_app_lib::run();

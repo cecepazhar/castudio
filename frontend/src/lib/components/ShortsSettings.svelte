@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { ConnectInfo } from "$lib/shorts";
   import { onMount } from "svelte";
   import {
     shorts, settingsGet, settingsSave, agentGet, agentSave, agentModels, connectInfo, OPENCODE_GO_URL,
@@ -13,7 +14,7 @@
   let st = $state<ShortsSettings | null>(null);
   let ag = $state<AgentSettings>({ base_url: "", api_key: "", model: "" });
   let models = $state<string[]>([]);
-  let info = $state<{ mcp_command: string; http_base: string; http_token: string; shorts_dir: string } | null>(null);
+  let info = $state<ConnectInfo | null>(null);
   let doctor = $state<{ name: string; ok: boolean; detail: string }[]>([]);
   let msg = $state("");
   let err = $state("");
@@ -39,10 +40,10 @@
     brand = await shorts.brandSave($state.snapshot(brand!) as BrandKit, projectId);
   }, projectId ? "Brand kit proyek disimpan." : "Brand kit global disimpan.");
 
-  const mcpJson = $derived(info ? JSON.stringify({ mcpServers: { "castudio-shorts": { command: info.mcp_command, args: [] } } }, null, 2) : "");
-  const claudeCmd = $derived(info ? `claude mcp add castudio-shorts -- ${info.mcp_command}` : "");
-  const hermesYaml = $derived(info ? `mcp_servers:\n  castudio-shorts:\n    command: ${info.mcp_command}\n    args: []` : "");
-  const curl = $derived(info ? `curl -s -X POST ${info.http_base}/call/shorts_list \\\n  -H "Authorization: Bearer ${info.http_token}" -H "Content-Type: application/json" -d '{}'` : "");
+  const mcpJson = $derived(info ? JSON.stringify({ mcpServers: { castudio: { command: info.mcp_command, args: [] } } }, null, 2) : "");
+  const claudeCmd = $derived(info ? `claude mcp add castudio -- ${info.mcp_command}` : "");
+  const hermesYaml = $derived(info ? `mcp_servers:\n  castudio:\n    command: ${info.mcp_command}\n    args: []` : "");
+  const curl = $derived(info ? `curl -s -X POST ${info.api_base}/call/queue_list \\\n  -H "Authorization: Bearer ${info.http_token}" -d '{"state":"active"}'` : "");
 </script>
 
 <div class="text-xs {inline ? 'w-full' : 'fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4'}">
@@ -124,12 +125,14 @@
         <p class="text-[10px] text-[#6B7280]">OpenCode Go sedang memindahkan endpoint (sebagian dokumentasi menyebut <code>https://opencode.ai/inference/go/openai/v1</code>). Bila "Ambil daftar model" gagal, coba URL itu.</p>
 
       {:else if tab === "connect" && info}
-        <p class="text-[#9CA3AF]">Claude Code dan Hermes mengendalikan Shorts Studio lewat <b>MCP</b>, alatnya sama dengan yang dipakai halaman ini. n8n atau skrip lain bisa memakai <b>HTTP API</b> lokal selama aplikasi terbuka.</p>
+        <p class="text-[#9CA3AF]">Claude Code, Hermes, dan OpenClaw mengendalikan <b>semua studio</b> CAStudio ({info.tools} tool: Shorts, E-Book, Presentation, Audio, Convert, aset, antrean, dashboard) lewat <b>MCP</b>. n8n memakai <b>MCP HTTP</b> atau <b>REST</b> selama aplikasi terbuka (atau jalankan <code>castudio-mcp http</code> tanpa aplikasi).</p>
+        <div><span class="lbl">n8n MCP Client (HTTP Streamable)</span><pre class="code select-text">Endpoint: {info.mcp_http_url}
+Header:   Authorization: Bearer {info.http_token}</pre></div>
         <div><span class="lbl">Claude Code</span><pre class="code select-text">{claudeCmd}</pre></div>
         <div><span class="lbl">Hermes (config.yaml)</span><pre class="code select-text">{hermesYaml}</pre></div>
         <div><span class="lbl">Klien MCP lain (JSON)</span><pre class="code select-text">{mcpJson}</pre></div>
         <div><span class="lbl">HTTP API (Bearer token)</span><pre class="code select-text">{curl}</pre>
-          <div class="text-[#6B7280] mt-1">Juga: <code>GET {info.http_base}/tools</code>, <code>POST {info.http_base}/chat</code> {"{message, session_id?, episode_id?}"}. Hanya mendengar di 127.0.0.1.</div></div>
+          <div class="text-[#6B7280] mt-1">Juga: <code>GET {info.api_base}/tools</code>, <code>POST {info.http_base}/chat</code> {"{message, session_id?, episode_id?}"}. Mendengar di <code>{info.bind}</code> (setting <code>agent_http_bind</code> / <code>agent_http_port</code>). Panduan: docs/AGENTS.md.</div></div>
         <div class="text-[#6B7280]">Folder episode: <code>{info.shorts_dir}</code></div>
 
       {:else if tab === "doctor"}

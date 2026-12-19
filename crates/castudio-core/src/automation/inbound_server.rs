@@ -30,7 +30,18 @@ pub struct CallbackResponse {
     pub tracking_token: String,
 }
 
-/// Spawns the local Axum HTTP server on 127.0.0.1:20130 in a background Tokio task.
+pub const DEFAULT_PORT: u16 = 20130;
+
+/// Where the local server listens: settings `agent_http_bind` (default 127.0.0.1; set it to e.g. 0.0.0.0 only when
+/// n8n runs on another machine, the bearer token still applies) and `agent_http_port` (default 20130).
+pub fn listen_addr() -> SocketAddr {
+    let bind = crate::prefs::get_setting("agent_http_bind").ok().flatten().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "127.0.0.1".into());
+    let port = crate::prefs::get_setting("agent_http_port").ok().flatten().and_then(|p| p.trim().parse::<u16>().ok()).unwrap_or(DEFAULT_PORT);
+    let ip: std::net::IpAddr = bind.trim().parse().unwrap_or(std::net::IpAddr::from([127, 0, 0, 1]));
+    SocketAddr::new(ip, port)
+}
+
+/// Spawns the local Axum HTTP server (default 127.0.0.1:20130) in a background Tokio task.
 pub fn start_inbound_listener_if_needed() {
     if LISTENER_RUNNING.swap(true, Ordering::SeqCst) {
         return; // Already running
@@ -52,10 +63,13 @@ pub fn start_inbound_listener_if_needed() {
                 get(get_status_by_token_handler),
             )
             .route("/api/v1/shorts/tools", get(shorts_tools_handler))
-            .route("/api/v1/shorts/call/{tool}", post(shorts_call_handler))
-            .route("/api/v1/shorts/chat", post(shorts_chat_handler));
+            .route("/api/v1/shorts/call/{tool}", post(call_handler))
+            .route("/api/v1/shorts/chat", post(shorts_chat_handler))
+            .route("/api/v1/tools", get(tools_handler))
+            .route("/api/v1/call/{tool}", post(call_handler))
+            .route("/mcp", post(mcp_post_handler).get(mcp_get_handler).delete(mcp_delete_handler));
 
-        let addr = SocketAddr::from(([127, 0, 0, 1], 20130));
+        let addr = listen_addr();
         eprintln!("[CAStudio Inbound] Starting local n8n callback listener on {addr}...");
 
         match tokio::net::TcpListener::bind(addr).await {
@@ -219,27 +233,86 @@ fn unauthorized() -> (StatusCode, Json<serde_json::Value>) {
     (StatusCode::UNAUTHORIZED, Json(serde_json::json!({ "error": "missing or wrong bearer token (Shorts settings shows it)" })))
 }
 
+fn tool_list(studio: Option<&str>) -> Vec<serde_json::Value> {
+    crate::api::tools()
+        .into_iter()
+        .filter(|t| studio.is_none_or(|s| t.studio == s))
+        .map(|t| serde_json::json!({ "name": t.name, "studio": t.studio, "description": t.description, "input_schema": t.schema }))
+        .collect()
+}
+
 async fn shorts_tools_handler(headers: HeaderMap) -> impl IntoResponse {
     if !authorized(&headers) {
         return unauthorized();
     }
-    let tools: Vec<_> = crate::shorts::api::tools()
-        .into_iter()
-        .map(|t| serde_json::json!({ "name": t.name, "description": t.description, "input_schema": t.schema }))
-        .collect();
-    (StatusCode::OK, Json(serde_json::json!({ "tools": tools })))
+    (StatusCode::OK, Json(serde_json::json!({ "tools": tool_list(Some("shorts")) })))
 }
 
-async fn shorts_call_handler(headers: HeaderMap, Path(tool): Path<String>, body: Option<Json<serde_json::Value>>) -> impl IntoResponse {
+async fn tools_handler(headers: HeaderMap) -> impl IntoResponse {
     if !authorized(&headers) {
         return unauthorized();
     }
-    let args = body.map(|Json(v)| v).unwrap_or(serde_json::json!({}));
-    match tokio::task::spawn_blocking(move || crate::shorts::api::call(&tool, args)).await {
+    (StatusCode::OK, Json(serde_json::json!({ "tools": tool_list(None) })))
+}
+
+/// `POST /api/v1/call/{tool}` with the arguments as the JSON body: `{ "ok": true, "result": ... }`.
+async fn call_handler(headers: HeaderMap, Path(tool): Path<String>, body: String) -> impl IntoResponse {
+    if !authorized(&headers) {
+        return unauthorized();
+    }
+    // lenient: any content type, empty body = no arguments
+    let args = if body.trim().is_empty() {
+        serde_json::json!({})
+    } else {
+        match serde_json::from_str::<serde_json::Value>(&body) {
+            Ok(v) => v,
+            Err(e) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "ok": false, "error": format!("the body is not JSON: {e}") }))),
+        }
+    };
+    match tokio::task::spawn_blocking(move || crate::api::call(&tool, args)).await {
         Ok(Ok(v)) => (StatusCode::OK, Json(serde_json::json!({ "ok": true, "result": v }))),
         Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "ok": false, "error": e.to_string() }))),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "ok": false, "error": e.to_string() }))),
     }
+}
+
+/// MCP Streamable HTTP (single endpoint, JSON responses, no server-initiated stream). Requests get a JSON-RPC
+/// response; notifications and responses get 202 Accepted.
+async fn mcp_post_handler(headers: HeaderMap, body: String) -> axum::response::Response {
+    if !authorized(&headers) {
+        return unauthorized().into_response();
+    }
+    let msg: serde_json::Value = match serde_json::from_str(&body) {
+        Ok(v) => v,
+        Err(e) => {
+            let err = serde_json::json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": format!("parse error: {e}") } });
+            return (StatusCode::BAD_REQUEST, Json(err)).into_response();
+        }
+    };
+    let is_init = msg.get("method").and_then(|m| m.as_str()) == Some("initialize");
+    let reply = tokio::task::spawn_blocking(move || crate::mcp::handle_message(&msg)).await.ok().flatten();
+    match reply {
+        None => StatusCode::ACCEPTED.into_response(),
+        Some(r) => {
+            let mut resp = (StatusCode::OK, Json(r)).into_response();
+            if is_init && let Ok(v) = axum::http::HeaderValue::from_str(&uuid::Uuid::new_v4().to_string()) {
+                resp.headers_mut().insert("mcp-session-id", v);
+            }
+            resp
+        }
+    }
+}
+
+async fn mcp_get_handler(headers: HeaderMap) -> axum::response::Response {
+    if !authorized(&headers) {
+        return unauthorized().into_response();
+    }
+    // no server-to-client stream: everything is answered on the POST
+    (StatusCode::METHOD_NOT_ALLOWED, [("allow", "POST")]).into_response()
+}
+
+async fn mcp_delete_handler() -> StatusCode {
+    StatusCode::OK
 }
 
 #[derive(Debug, Deserialize)]

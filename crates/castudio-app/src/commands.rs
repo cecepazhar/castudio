@@ -372,6 +372,14 @@ pub async fn cmd_shorts_call(tool: String, args: serde_json::Value) -> Result<se
         .map_err(|e| StudioError::Media(e.to_string()))?
 }
 
+/// Any CAStudio tool (`castudio_core::api`): the same surface MCP, REST and the CLI use.
+#[tauri::command]
+pub async fn cmd_call(tool: String, args: serde_json::Value) -> Result<serde_json::Value, StudioError> {
+    tokio::task::spawn_blocking(move || castudio_core::api::call(&tool, args))
+        .await
+        .map_err(|e| StudioError::Media(e.to_string()))?
+}
+
 #[tauri::command]
 pub fn cmd_shorts_settings_get() -> Result<castudio_core::shorts::ShortsSettings, StudioError> {
     castudio_core::shorts::get_settings(true)
@@ -451,11 +459,17 @@ pub fn cmd_shorts_connect_info() -> Result<serde_json::Value, StudioError> {
         .filter(|p| p.exists())
         .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_else(|| "castudio-mcp".into());
+    let addr = castudio_core::automation::inbound_server::listen_addr();
+    let host = if addr.ip().is_unspecified() { "127.0.0.1".to_string() } else { addr.ip().to_string() };
     Ok(serde_json::json!({
         "mcp_command": mcp,
-        "http_base": "http://127.0.0.1:20130/api/v1/shorts",
+        "http_base": format!("http://{host}:{}/api/v1/shorts", addr.port()),
+        "api_base": format!("http://{host}:{}/api/v1", addr.port()),
+        "mcp_http_url": format!("http://{host}:{}/mcp", addr.port()),
+        "bind": addr.to_string(),
         "http_token": castudio_core::automation::inbound_server::shorts_api_token()?,
         "shorts_dir": castudio_core::shorts::shorts_root(),
+        "tools": castudio_core::api::tools().len(),
     }))
 }
 

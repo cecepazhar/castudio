@@ -1,12 +1,16 @@
 pub mod ai;
+pub mod api;
+pub mod book_export;
 pub mod automation;
 pub mod convert;
 pub mod db;
 pub mod document;
 pub mod ebook;
+pub mod ebook_api;
 pub mod pitch;
 pub mod error;
 pub mod export;
+pub mod mcp;
 pub mod paths;
 pub mod prefs;
 pub mod project;

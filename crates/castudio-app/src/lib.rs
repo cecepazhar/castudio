@@ -86,6 +86,7 @@ pub fn run() {
             commands::cmd_test_channel_connection,
             // Shorts Studio
             commands::cmd_shorts_call,
+            commands::cmd_call,
             commands::cmd_shorts_settings_get,
             commands::cmd_shorts_settings_save,
             commands::cmd_agent_settings_get,

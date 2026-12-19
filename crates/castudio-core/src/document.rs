@@ -40,7 +40,7 @@ pub struct CreateDocumentInput {
     pub initial_content: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct UpdateDocumentInput {
     pub title: Option<String>,
     pub doc_type: Option<String>,
