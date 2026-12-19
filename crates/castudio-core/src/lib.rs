@@ -1,5 +1,6 @@
 pub mod ai;
 pub mod api;
+pub mod assets;
 pub mod book_export;
 pub mod automation;
 pub mod convert;

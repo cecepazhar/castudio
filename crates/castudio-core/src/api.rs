@@ -43,6 +43,7 @@ pub fn tools() -> Vec<Tool> {
     v.extend(queue_tools());
     v.extend(convert_tools());
     v.extend(crate::ebook_api::tools());
+    v.extend(crate::assets::tools());
     v
 }
 
@@ -111,6 +112,7 @@ pub fn call(name: &str, a: Value) -> Result<Value, StudioError> {
         n if n.starts_with("queue_") => call_queue(n, &a),
         n if n.starts_with("convert_") => call_convert(n, &a),
         n if n.starts_with("ebook_") => crate::ebook_api::call(n, &a),
+        n if n.starts_with("asset_") => crate::assets::call(n, &a),
         _ => Err(StudioError::NotFound(format!("tool {name}"))),
     }
 }
@@ -180,7 +182,7 @@ mod tests {
     use super::*;
 
     /// studios that already have tools (grows with each task)
-    const STUDIOS_DONE: &[&str] = &["shorts", "queue", "convert", "ebook"];
+    const STUDIOS_DONE: &[&str] = &["shorts", "queue", "convert", "ebook", "asset"];
 
     #[test]
     fn every_tool_has_a_unique_name_and_an_object_schema() {

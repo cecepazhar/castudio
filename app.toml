@@ -90,6 +90,13 @@ icon = "repeat"
 description = "Konversi dan kompres audio, video, dan gambar (MP3, MP4, WAV, JPG, WEBP, dan lainnya)"
 
 [[menus]]
+key = "assets"
+label = "Asset Library"
+href = "/assets"
+icon = "package"
+description = "Aset CAForge (gambar & suara) dipakai ulang di semua studio"
+
+[[menus]]
 key = "repurpose"
 label = "Omni-Repurpose"
 href = "/repurpose"

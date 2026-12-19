@@ -58,6 +58,19 @@ fn init_schema(conn: &Connection) -> Result<(), StudioError> {
         CREATE INDEX IF NOT EXISTS idx_jobs_ref ON jobs(ref_id);
         CREATE INDEX IF NOT EXISTS idx_jobs_created ON jobs(created_at);
 
+        CREATE TABLE IF NOT EXISTS asset_uses (
+            id TEXT PRIMARY KEY,
+            asset_ref TEXT NOT NULL,
+            sha256 TEXT NOT NULL DEFAULT '',
+            source TEXT NOT NULL DEFAULT '',
+            used_in TEXT NOT NULL,
+            target_id TEXT NOT NULL DEFAULT '',
+            path TEXT NOT NULL DEFAULT '',
+            created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_asset_uses_ref ON asset_uses(asset_ref);
+        CREATE INDEX IF NOT EXISTS idx_asset_uses_target ON asset_uses(target_id);
+
         CREATE TABLE IF NOT EXISTS settings (
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL

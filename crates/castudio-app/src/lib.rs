@@ -87,6 +87,7 @@ pub fn run() {
             // Shorts Studio
             commands::cmd_shorts_call,
             commands::cmd_call,
+            commands::cmd_assets_allow,
             commands::cmd_shorts_settings_get,
             commands::cmd_shorts_settings_save,
             commands::cmd_agent_settings_get,
@@ -139,6 +140,11 @@ pub fn run() {
             {
                 use tauri::Manager;
                 let _ = app.asset_protocol_scope().allow_directory(castudio_core::shorts::shorts_root(), true);
+                // and images/sounds from the CAForge asset folder (Asset Library), when its disk is plugged in
+                let loc = castudio_core::assets::locate();
+                if let (true, Some(root)) = (loc.mounted, loc.root) {
+                    let _ = app.asset_protocol_scope().allow_directory(root, true);
+                }
             }
             // Start Tokio cron worker and local Axum inbound listener on 127.0.0.1:20130.
             // setup() runs outside any Tokio runtime, so enter Tauri's: without it both were skipped.

@@ -372,6 +372,18 @@ pub async fn cmd_shorts_call(tool: String, args: serde_json::Value) -> Result<se
         .map_err(|e| StudioError::Media(e.to_string()))?
 }
 
+/// Allow the page to load files from the CAForge asset folder (only that folder, and only when it is the one the
+/// Asset Library found or was set to).
+#[tauri::command]
+pub fn cmd_assets_allow<R: tauri::Runtime>(app: tauri::AppHandle<R>, dir: String) -> Result<(), StudioError> {
+    use tauri::Manager;
+    let loc = castudio_core::assets::locate();
+    if loc.root.as_deref() != Some(dir.as_str()) {
+        return Err(StudioError::Validation("not the asset folder".into()));
+    }
+    app.asset_protocol_scope().allow_directory(&dir, true).map_err(|e| StudioError::Media(e.to_string()))
+}
+
 /// Any CAStudio tool (`castudio_core::api`): the same surface MCP, REST and the CLI use.
 #[tauri::command]
 pub async fn cmd_call(tool: String, args: serde_json::Value) -> Result<serde_json::Value, StudioError> {

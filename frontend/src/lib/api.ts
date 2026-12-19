@@ -412,3 +412,5 @@ export const convertOpen = (path: string) => invoke<void>("cmd_convert_open", { 
 
 // ---------- Any CAStudio tool (same surface as MCP / REST) ----------
 export const call = <T = any>(tool: string, args: Record<string, unknown> = {}) => invoke<T>("cmd_call", { tool, args });
+/** Let the page show files from the CAForge asset folder (Tauri asset protocol). */
+export const allowAssetsDir = (dir: string) => invoke<void>("cmd_assets_allow", { dir });

@@ -133,6 +133,7 @@ fn dispatch(ctx: &JobCtx, kind: &str, args: &Value) -> Result<Value, StudioError
         k if k.starts_with("shorts.") => crate::shorts::jobs::run(ctx, &k["shorts.".len()..], args),
         "convert.batch" => crate::convert::run_job(ctx, args),
         "ebook.publish" | "ebook.build" | "ebook.write" => crate::ebook_api::run_job(ctx, kind, args),
+        "asset.export" => crate::assets::run_job(ctx, args),
         "test.sleep" => {
             let ms = args.get("ms").and_then(|v| v.as_u64()).unwrap_or(100);
             let t0 = Instant::now();
