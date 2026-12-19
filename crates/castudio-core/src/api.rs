@@ -77,6 +77,7 @@ fn convert_tools() -> Vec<Tool> {
         }), &["files", "target"])),
         t("convert", "convert_status", "A conversion batch: state and one entry per file (state, progress, output, sizes, error).", id_only("job id from convert_start")),
         t("convert", "convert_cancel", "Stop a conversion batch; no half-written file is left behind.", id_only("job id")),
+        crate::compose::tool(),
     ]
 }
 
@@ -170,6 +171,7 @@ fn call_convert(name: &str, a: &Value) -> Result<Value, StudioError> {
             st["job"] = to(queue::get(&id)?)?;
             Ok(st)
         }
+        "convert_compose" => crate::compose::call(a),
         "convert_status" => to(convert::status(s(a, "id")?)?),
         "convert_cancel" => {
             convert::cancel(s(a, "id")?)?;

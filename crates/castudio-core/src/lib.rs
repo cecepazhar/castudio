@@ -3,6 +3,7 @@ pub mod api;
 pub mod assets;
 pub mod book_export;
 pub mod automation;
+pub mod compose;
 pub mod convert;
 pub mod dashboard;
 pub mod db;

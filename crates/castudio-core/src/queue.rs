@@ -108,6 +108,7 @@ pub const KINDS: &[(&str, &str, &str)] = &[
     ("shorts.finish", "render", "Finishing Shorts"),
     ("shorts.publish-pack", "ai", "Paket publikasi Shorts"),
     ("convert.batch", "convert", "Konversi file"),
+    ("convert.compose", "convert", "Komposisi media"),
     ("ebook.publish", "light", "Terbitkan buku"),
     ("ebook.build", "render", "Bangun buku"),
     ("ebook.write", "ai", "Tulis bab E-Book"),
@@ -132,6 +133,7 @@ fn dispatch(ctx: &JobCtx, kind: &str, args: &Value) -> Result<Value, StudioError
     match kind {
         k if k.starts_with("shorts.") => crate::shorts::jobs::run(ctx, &k["shorts.".len()..], args),
         "convert.batch" => crate::convert::run_job(ctx, args),
+        "convert.compose" => crate::compose::run_job(ctx, args),
         "ebook.publish" | "ebook.build" | "ebook.write" => crate::ebook_api::run_job(ctx, kind, args),
         "asset.export" => crate::assets::run_job(ctx, args),
         "test.sleep" => {

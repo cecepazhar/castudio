@@ -66,6 +66,11 @@ pub fn ffmpeg() -> String {
     if let Some(s) = setting("shorts_ffmpeg") {
         return s;
     }
+    if let Some(b) = crate::convert::bundled_ffmpeg()
+        && has_encoder(&b, "libx264")
+    {
+        return b;
+    }
     if has_encoder("ffmpeg", "libx264") {
         return "ffmpeg".into();
     }

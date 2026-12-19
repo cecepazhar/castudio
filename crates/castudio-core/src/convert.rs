@@ -88,12 +88,28 @@ fn runs(program: &str) -> bool {
     command(program).arg("-version").output().map(|o| o.status.success()).unwrap_or(false)
 }
 
-/// ffmpeg to use: `CASTUDIO_FFMPEG`, the path set in the Shorts settings, `ffmpeg` on the PATH, else the Shorts kit's.
+/// An ffmpeg shipped with CAStudio: next to the executable, or in its `ffmpeg/` resource folder (see
+/// `scripts/bundle-ffmpeg.ps1`, which copies a build the owner picked into the installer).
+pub fn bundled_ffmpeg() -> Option<String> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    let name = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
+    [dir.join(name), dir.join("ffmpeg").join(name), dir.join("resources").join("ffmpeg").join(name), dir.join("../Resources/ffmpeg").join(name)]
+        .into_iter()
+        .find(|p| p.is_file())
+        .map(|p| p.to_string_lossy().to_string())
+}
+
+/// ffmpeg to use: `CASTUDIO_FFMPEG`, the path set in the Shorts settings, the one shipped with CAStudio, `ffmpeg` on
+/// the PATH, else the Shorts kit's.
 pub fn ffmpeg() -> String {
     if let Some(p) = std::env::var("CASTUDIO_FFMPEG").ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
         return p;
     }
     if let Some(p) = crate::prefs::get_setting("shorts_ffmpeg").ok().flatten().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+        return p;
+    }
+    if let Some(p) = bundled_ffmpeg() {
         return p;
     }
     if runs("ffmpeg") {
@@ -913,9 +929,10 @@ pub fn run_job(ctx: &crate::queue::JobCtx, a: &serde_json::Value) -> Result<serd
 /// Open a converted file, or a job's output folder, with the system's default app. Only paths a job produced.
 pub fn open_path(path: &str) -> Result<(), StudioError> {
     let recent = crate::queue::list(&crate::queue::ListFilter { kind: Some("convert.batch".into()), limit: Some(200), ..Default::default() })?;
+    let composed = crate::queue::list(&crate::queue::ListFilter { kind: Some("convert.compose".into()), state: Some("done".into()), limit: Some(200), ..Default::default() })?;
     let known = recent.iter().filter_map(|q| q.detail.clone().and_then(|d| serde_json::from_value::<JobState>(d).ok())).any(|st| {
         st.out_dir == path || st.items.iter().any(|i| i.output.as_deref() == Some(path))
-    });
+    }) || composed.iter().any(|q| q.result.as_ref().and_then(|r| r["output"].as_str()) == Some(path));
     if !known {
         return Err(StudioError::Validation("not a file or folder produced by Convert Studio".into()));
     }
