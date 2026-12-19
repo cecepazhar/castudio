@@ -34,9 +34,16 @@ default_role = "owner"
 allowed_roles = ["owner", "partner", "member"]
 
 [[menus]]
+key = "dashboard"
+label = "Dashboard"
+href = "/"
+icon = "layout-dashboard"
+description = "Analitik semua studio, antrean job, status alat"
+
+[[menus]]
 key = "projects"
 label = "Proyek & Dokumen"
-href = "/"
+href = "/projects"
 icon = "folder"
 description = "Manajemen Proyek & Project Bible"
 

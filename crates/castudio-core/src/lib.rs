@@ -4,6 +4,7 @@ pub mod assets;
 pub mod book_export;
 pub mod automation;
 pub mod convert;
+pub mod dashboard;
 pub mod db;
 pub mod document;
 pub mod ebook;

@@ -26,7 +26,7 @@
     </p>
     <div class="flex items-center gap-3">
       <button
-        onclick={() => goto("/")}
+        onclick={() => goto("/projects")}
         class="px-4 py-2 bg-[#18181F] hover:bg-[#272732] border border-[#272732] text-white text-xs rounded-xl font-medium cursor-pointer"
       >
         Lihat Semua Proyek
