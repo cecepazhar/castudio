@@ -55,11 +55,10 @@ pub fn get_settings() -> Result<EbookSettings, StudioError> {
     };
     if s.repo.trim().is_empty() {
         // a suggestion only (not saved): ~/Product/cecepazhar-ebooks
-        if let Some(h) = directories::BaseDirs::new().map(|b| b.home_dir().join("Product").join("cecepazhar-ebooks")) {
-            if has_engine(&h) {
+        if let Some(h) = directories::BaseDirs::new().map(|b| b.home_dir().join("Product").join("cecepazhar-ebooks"))
+            && has_engine(&h) {
                 s.repo = h.to_string_lossy().to_string();
             }
-        }
     }
     Ok(s)
 }
@@ -284,11 +283,10 @@ fn book_key(project_id: &str) -> String {
 /// Saved metadata, else a draft from the project (title, description, language) and the repo's own
 /// author / series / contact defaults.
 pub fn get_meta(project_id: &str) -> Result<BookMeta, StudioError> {
-    if let Some(s) = get_setting(&meta_key(project_id))? {
-        if let Ok(m) = serde_json::from_str::<BookMeta>(&s) {
+    if let Some(s) = get_setting(&meta_key(project_id))?
+        && let Ok(m) = serde_json::from_str::<BookMeta>(&s) {
             return Ok(m);
         }
-    }
     let mut m = BookMeta::default();
     if let Ok(p) = get_project(project_id) {
         m.title = p.title;
@@ -298,9 +296,9 @@ pub fn get_meta(project_id: &str) -> Result<BookMeta, StudioError> {
             m.edition = "First Edition".into();
         }
     }
-    if let Ok(repo) = repo_path() {
-        if let Ok(t) = std::fs::read_to_string(engine_dir(&repo).join("template").join("metadata.json")) {
-            if let Ok(t) = serde_json::from_str::<Value>(&t) {
+    if let Ok(repo) = repo_path()
+        && let Ok(t) = std::fs::read_to_string(engine_dir(&repo).join("template").join("metadata.json"))
+            && let Ok(t) = serde_json::from_str::<Value>(&t) {
                 let get = |k: &str| t.get(k).and_then(|v| v.as_str()).unwrap_or_default().to_string();
                 m.author = get("author");
                 m.author_role = get("author_role");
@@ -308,8 +306,6 @@ pub fn get_meta(project_id: &str) -> Result<BookMeta, StudioError> {
                 m.city = get("city");
                 m.contact = get("contact");
             }
-        }
-    }
     Ok(m)
 }
 
@@ -365,13 +361,12 @@ fn demote_headings(text: &str) -> String {
         if t.starts_with("```") || t.starts_with("~~~") {
             fenced = !fenced;
         }
-        if !fenced {
-            if let Some(c) = ATX.captures(line) {
+        if !fenced
+            && let Some(c) = ATX.captures(line) {
                 let level = (c[1].len().max(2) + 1).min(6);
                 out.push_str(&format!("{} {}\n", "#".repeat(level), &c[2]));
                 continue;
             }
-        }
         out.push_str(line);
         out.push('\n');
     }
@@ -991,12 +986,11 @@ fn split_units(md: &str) -> Vec<(String, String)> {
         if line.trim_start().starts_with("```") {
             fenced = !fenced;
         }
-        if !fenced {
-            if let Some(c) = UNIT.captures(line) {
+        if !fenced
+            && let Some(c) = UNIT.captures(line) {
                 units.push((c.get(1).or(c.get(2)).map(|m| m.as_str().trim().to_string()).unwrap_or_default(), vec![]));
                 continue;
             }
-        }
         if let Some(u) = units.last_mut() {
             u.1.push(line);
         }
@@ -1205,21 +1199,21 @@ mod tests {
         let book = repo.join("books").join(&first.slug);
 
         // untouched files are simply updated, and a chapter that is gone is removed
-        let again = write_book(&repo, "p1", Some(first.slug.clone()), &sample_pieces("Isi baru.")[1..].to_vec(), vec![], &book_meta(), false).unwrap();
+        let again = write_book(&repo, "p1", Some(first.slug.clone()), &sample_pieces("Isi baru.")[1..], vec![], &book_meta(), false).unwrap();
         assert!(!again.created);
         assert_eq!(again.removed, ["01-prakata.md"]);
         assert!(!book.join("content/01-prakata.md").exists());
 
         // a hand edit in the repo is protected
         std::fs::write(book.join("content/02-awal.md"), "## Bab 1: Awal\n\nDiedit tangan.\n").unwrap();
-        let err = write_book(&repo, "p1", Some(first.slug.clone()), &sample_pieces("Isi lagi.")[1..].to_vec(), vec![], &book_meta(), false).unwrap_err();
+        let err = write_book(&repo, "p1", Some(first.slug.clone()), &sample_pieces("Isi lagi.")[1..], vec![], &book_meta(), false).unwrap_err();
         assert!(err.to_string().contains("diedit manual"), "{err}");
         assert!(std::fs::read_to_string(book.join("content/02-awal.md")).unwrap().contains("Diedit tangan"));
-        write_book(&repo, "p1", Some(first.slug.clone()), &sample_pieces("Isi lagi.")[1..].to_vec(), vec![], &book_meta(), true).unwrap();
+        write_book(&repo, "p1", Some(first.slug.clone()), &sample_pieces("Isi lagi.")[1..], vec![], &book_meta(), true).unwrap();
         assert!(std::fs::read_to_string(book.join("content/02-awal.md")).unwrap().contains("Isi lagi"));
 
         // another project's book, and a folder CAStudio did not make, are refused
-        assert!(write_book(&repo, "p2", Some(first.slug.clone()), &sample_pieces("x")[1..].to_vec(), vec![], &book_meta(), true).is_err());
+        assert!(write_book(&repo, "p2", Some(first.slug.clone()), &sample_pieces("x")[1..], vec![], &book_meta(), true).is_err());
         assert!(write_book(&repo, "p1", Some("13-lama".into()), &sample_pieces("x"), vec![], &book_meta(), true).is_err());
         std::fs::remove_dir_all(&repo).ok();
     }

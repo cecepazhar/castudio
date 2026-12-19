@@ -27,8 +27,11 @@ fn cache() -> &'static Mutex<Option<(Instant, Value)>> {
     C.get_or_init(|| Mutex::new(None))
 }
 
-fn health_cache() -> &'static Mutex<(Option<(Instant, Value)>, bool)> {
-    static C: OnceLock<Mutex<(Option<(Instant, Value)>, bool)>> = OnceLock::new();
+/// (last checks and when, a refresh is running)
+type HealthCache = Mutex<(Option<(Instant, Value)>, bool)>;
+
+fn health_cache() -> &'static HealthCache {
+    static C: OnceLock<HealthCache> = OnceLock::new();
     C.get_or_init(|| Mutex::new((None, false)))
 }
 

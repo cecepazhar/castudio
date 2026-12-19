@@ -98,7 +98,7 @@ pub fn models_at(base: &str, key: &str) -> Result<Vec<ModelInfo>, StudioError> {
                     let id = m["id"].as_str()?.to_string();
                     let chat = match m["api"].as_object() {
                         Some(api) if !api.is_empty() => api.contains_key("chat-completions"),
-                        _ => m["type"].as_str().map_or(true, |t| t == "chat"),
+                        _ => m["type"].as_str().is_none_or(|t| t == "chat"),
                     };
                     let tools = m["capabilities"]["tools"]["supported"].as_bool().unwrap_or(true);
                     let efforts = m["capabilities"]["reasoning"]["effort"]
@@ -251,21 +251,19 @@ pub fn send_in(session_id: Option<&str>, episode_id: Option<&str>, project_id: O
         Some(id) => load_session(id)?,
         None => ChatSession { id: uuid::Uuid::new_v4().simple().to_string()[..12].to_string(), messages: vec![json!({ "role": "system", "content": system_prompt() })], ..Default::default() },
     };
-    if let Some(e) = episode_id.filter(|e| !e.is_empty()) {
-        if sess.episode_id.as_deref() != Some(e) {
+    if let Some(e) = episode_id.filter(|e| !e.is_empty())
+        && sess.episode_id.as_deref() != Some(e) {
             sess.messages.push(json!({ "role": "system", "content": format!("The user has episode `{e}` open in the Shorts page; it is the one they mean unless they say otherwise.") }));
             sess.episode_id = Some(e.into());
         }
-    }
     let project_id = project_id.filter(|p| !p.is_empty());
-    if let Some(p) = project_id {
-        if sess.project_id.as_deref() != Some(p) {
+    if let Some(p) = project_id
+        && sess.project_id.as_deref() != Some(p) {
             if let Some(ctx) = project_context(p) {
                 sess.messages.push(json!({ "role": "system", "content": ctx }));
             }
             sess.project_id = Some(p.into());
         }
-    }
     sess.messages.push(json!({ "role": "user", "content": message }));
     let mut touched: Option<String> = None;
     let mut actions = vec![];
@@ -286,21 +284,19 @@ pub fn send_in(session_id: Option<&str>, episode_id: Option<&str>, project_id: O
             let name = c["function"]["name"].as_str().unwrap_or_default().to_string();
             let mut args: Value = c["function"]["arguments"].as_str().and_then(|s| serde_json::from_str(s).ok()).unwrap_or(json!({}));
             // A new episode belongs to the project the user has open, so it shows up where they are looking.
-            if name == "shorts_create" {
-                if let (Some(p), Some(o)) = (project_id, args.as_object_mut()) {
+            if name == "shorts_create"
+                && let (Some(p), Some(o)) = (project_id, args.as_object_mut()) {
                     o.entry("project_id").or_insert(json!(p));
                 }
-            }
             let res = if HIDDEN.contains(&name.as_str()) {
                 Err(StudioError::Validation(format!("{name} is for the user only")))
             } else {
                 api::call(&name, args.clone())
             };
-            if let Ok(v) = &res {
-                if let Some(id) = v["episode"]["id"].as_str().or(args["id"].as_str()) {
+            if let Ok(v) = &res
+                && let Some(id) = v["episode"]["id"].as_str().or(args["id"].as_str()) {
                     touched = Some(id.to_string());
                 }
-            }
             let (ok, content) = match &res {
                 Ok(v) => (true, v.to_string()),
                 Err(e) => (false, format!("ERROR: {e}")),

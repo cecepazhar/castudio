@@ -155,14 +155,13 @@ pub fn run(dir: &Path, cwd: &Path, program: &str, args: &[String], envs: &[(Stri
     }
     let out = cmd.output().map_err(|e| StudioError::Media(format!("cannot run {short}: {e}")))?;
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    if !text.trim().is_empty() {
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("log.txt")) {
+    if !text.trim().is_empty()
+        && let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("log.txt")) {
             let _ = f.write_all(text.as_bytes());
             if !text.ends_with('\n') {
                 let _ = f.write_all(b"\n");
             }
         }
-    }
     if !out.status.success() {
         let tail: Vec<&str> = text.lines().rev().take(8).collect::<Vec<_>>().into_iter().rev().collect();
         return Err(StudioError::Media(format!("{short} failed: {}", tail.join(" | "))));

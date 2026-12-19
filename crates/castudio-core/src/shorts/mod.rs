@@ -467,11 +467,10 @@ pub fn list(project_id: Option<&str>) -> Result<Vec<EpisodeSummary>, StudioError
         {
             ep.job = j;
         }
-        if let Some(pid) = project_id {
-            if ep.project_id.as_deref() != Some(pid) {
+        if let Some(pid) = project_id
+            && ep.project_id.as_deref() != Some(pid) {
                 continue;
             }
-        }
         let outp = output_path(&id).ok().filter(|p| p.exists()).map(|p| p.to_string_lossy().to_string());
         out.push(EpisodeSummary {
             stage: stage(&ep),
@@ -484,7 +483,7 @@ pub fn list(project_id: Option<&str>) -> Result<Vec<EpisodeSummary>, StudioError
             output: outp,
         });
     }
-    out.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    out.sort_by_key(|e| std::cmp::Reverse(e.updated_at));
     Ok(out)
 }
 

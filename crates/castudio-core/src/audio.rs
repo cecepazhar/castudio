@@ -132,7 +132,7 @@ pub fn list(kind: Option<&str>) -> Result<Vec<Item>, StudioError> {
             }
         }
     }
-    v.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    v.sort_by_key(|i| std::cmp::Reverse(i.created_at));
     Ok(v)
 }
 

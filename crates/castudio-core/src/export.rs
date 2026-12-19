@@ -181,14 +181,14 @@ fn simple_md_to_html(md: &str) -> String {
     let mut out = String::new();
     for line in md.lines() {
         let trimmed = line.trim();
-        if trimmed.starts_with("# ") {
-            out.push_str(&format!("<h1>{}</h1>\n", &trimmed[2..]));
-        } else if trimmed.starts_with("## ") {
-            out.push_str(&format!("<h2>{}</h2>\n", &trimmed[3..]));
-        } else if trimmed.starts_with("### ") {
-            out.push_str(&format!("<h3>{}</h3>\n", &trimmed[4..]));
-        } else if trimmed.starts_with("> ") {
-            out.push_str(&format!("<blockquote>{}</blockquote>\n", &trimmed[2..]));
+        if let Some(t) = trimmed.strip_prefix("# ") {
+            out.push_str(&format!("<h1>{t}</h1>\n"));
+        } else if let Some(t) = trimmed.strip_prefix("## ") {
+            out.push_str(&format!("<h2>{t}</h2>\n"));
+        } else if let Some(t) = trimmed.strip_prefix("### ") {
+            out.push_str(&format!("<h3>{t}</h3>\n"));
+        } else if let Some(t) = trimmed.strip_prefix("> ") {
+            out.push_str(&format!("<blockquote>{t}</blockquote>\n"));
         } else if !trimmed.is_empty() {
             out.push_str(&format!("<p>{}</p>\n", trimmed));
         }

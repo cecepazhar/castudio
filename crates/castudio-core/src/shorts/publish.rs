@@ -390,11 +390,12 @@ mod tests {
     use super::*;
 
     fn pack() -> PublishPack {
-        let mut p = PublishPack::default();
-        p.youtube = PlatformPost { title: "Judul #Shorts".into(), description: "Baris satu\nlink.id".into(), caption: "Singkat".into(), hashtags: vec!["ai".into(), "#belajar".into()], tags: vec!["ai agent".into(), "tutorial".into()] };
-        p.tiktok = PlatformPost { caption: "Hook!".into(), hashtags: vec!["fyp".into()], ..Default::default() };
-        p.threads = PlatformPost { caption: "Setuju?".into(), hashtags: vec!["ai".into()], ..Default::default() };
-        p
+        PublishPack {
+            youtube: PlatformPost { title: "Judul #Shorts".into(), description: "Baris satu\nlink.id".into(), caption: "Singkat".into(), hashtags: vec!["ai".into(), "#belajar".into()], tags: vec!["ai agent".into(), "tutorial".into()] },
+            tiktok: PlatformPost { caption: "Hook!".into(), hashtags: vec!["fyp".into()], ..Default::default() },
+            threads: PlatformPost { caption: "Setuju?".into(), hashtags: vec!["ai".into()], ..Default::default() },
+            ..Default::default()
+        }
     }
 
     #[test]

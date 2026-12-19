@@ -54,6 +54,7 @@ fn base64_encode(input: &str) -> String {
 }
 
 /// Dispatches an asset to the configured platform target
+#[allow(clippy::too_many_arguments)] // one argument per field of the dispatch contract
 pub fn dispatch_to_platform(
     target_platform: &str,
     endpoint_url: &str,
@@ -278,6 +279,7 @@ fn dispatch_telegram(
 }
 
 /// n8n Outbound Webhook Trigger with standard contract payload
+#[allow(clippy::too_many_arguments)]
 fn dispatch_n8n_webhook(
     agent: &ureq::Agent,
     endpoint_url: &str,
@@ -332,6 +334,7 @@ fn dispatch_n8n_webhook(
 }
 
 /// Custom Webhook Dispatcher
+#[allow(clippy::too_many_arguments)]
 fn dispatch_custom_webhook(
     agent: &ureq::Agent,
     endpoint_url: &str,

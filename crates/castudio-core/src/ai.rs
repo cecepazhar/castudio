@@ -70,8 +70,8 @@ pub fn generate_completion(req: GenerateAiRequest) -> Result<GenerateAiResponse,
     });
 
     // Inject Project Bible if project_id is provided
-    if let Some(ref pid) = req.project_id {
-        if let Ok(bible) = get_bible(pid) {
+    if let Some(ref pid) = req.project_id
+        && let Ok(bible) = get_bible(pid) {
             system_text.push_str("\n\n### PROJECT BIBLE CONTEXT (STRICT VOICE & FACTS):\n");
             if !bible.core_facts.is_empty() {
                 system_text.push_str(&format!("- Core Facts: {}\n", bible.core_facts));
@@ -86,7 +86,6 @@ pub fn generate_completion(req: GenerateAiRequest) -> Result<GenerateAiResponse,
                 system_text.push_str(&format!("- Guidelines: {}\n", bible.guidelines));
             }
         }
-    }
 
     let scrubbed_user_prompt = scrub_pii(&req.user_prompt);
 
