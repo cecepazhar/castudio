@@ -22,14 +22,21 @@
   - Caption cleaner otomatis & hashtag cluster.
 - **Shorts Studio** (`/shorts`, lihat [docs/SHORTS.md](docs/SHORTS.md)):
   - Video short 9:16 gaya Papercraft, Pixelcore, dan Stickman/Isometric: naskah → gambar → VO (ElevenLabs/clone, Edge, Kokoro, rekaman sendiri) → caption, end card, mix -14 LUFS, QA.
-  - Paket publikasi: judul, caption, hashtag, tag, dan cover, lalu push ke YouTube/TikTok/IG/X via n8n.
+  - Paket publikasi siap share: judul, deskripsi, caption, hashtag, tag, cover untuk YouTube, TikTok, Instagram, Facebook Reels, Threads, X; ZIP share; versi 16:9/1:1/4:5; push via n8n.
+  - Gaya CALakon termasuk **sketsa pensil** dan **boneka tangan**.
   - Bisa dikendalikan Claude Code / Hermes lewat MCP (`castudio-mcp`), HTTP API lokal, dan chat AI di dalam aplikasi (mis. OpenCode Go).
+- **Dashboard** (`/`): analitik semua studio, antrean job (batal/ulang), status alat per studio, aset CAForge, pemakaian AI.
 - **E-Book Studio**:
-  - Penyusun bab, outline architect, dan compiler buku digital.
-  - Ekspor instan ke format EPUB, HTML, dan Markdown.
-- **Pitchdeck & Closing Suite**:
-  - 10-slide VC/Client pitchdeck generator.
-  - SPK (Surat Perjanjian Kerja) contract generator dan dokumen penawaran harga.
+  - Outline AI → bab → AI menulis tiap bab (Project Bible, fakta tak dikenal jadi `[ISI: ...]`), editor blok.
+  - Ekspor buku utuh EPUB 3/HTML/MD (dengan cover dari Asset Library), terbitkan dan bangun PDF A5/DOCX lewat fathbook.
+  - Satu klik: bab → episode Shorts, bab → Audio Book.
+- **Presentation Studio** (`/presentation`):
+  - Galeri template: pitch deck, proposal, SPK, dan master milik Anda; brand, clone dengan variabel, penyesuaian AI.
+  - Ekspor PDF dan **PPTX native** (teks bisa diedit).
+- **Audio Studio** (`/audio`): audio book dari bab E-Book (CALakon voice: Edge, Kokoro, klon suara, ElevenLabs; penanda bab), Sound FX (ElevenLabs atau 10 resep offline), Music (ElevenLabs atau loop mulus dari aset CAForge); selalu MP3 + WAV.
+- **Convert Studio** (`/convert`): konversi dan kompres audio/video/gambar, plus gambar→video (slideshow), gambar+audio→video, waveform, video→gambar.
+- **Asset Library** (`/assets`): seluruh aset CAForge (`CAAssets`) dicari dan dipakai ulang di semua studio; hasil CAStudio dikirim balik ke CAForge.
+- **Kendali agent & n8n**: semua studio tersedia sebagai tool lewat MCP (stdio dan HTTP), REST, dan CLI; lihat [docs/AGENTS.md](docs/AGENTS.md).
 - **Omni-Channel Repurposing Engine**:
   - 1 Dokumen sumber diturunkan secara otomatis ke 5 format distribusi: Twitter/X Thread, Email Newsletter, Slide Presentasi, LinkedIn Post, dan Carousel.
 - **Content Automation & Drip Publishing**:

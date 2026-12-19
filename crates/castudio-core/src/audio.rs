@@ -682,7 +682,7 @@ pub fn call(name: &str, a: &Value) -> Result<Value, StudioError> {
         }
         "audio_sfx" => submit("audio.sfx", format!("SFX · {}", a.get("prompt").or(a.get("recipe")).and_then(|v| v.as_str()).unwrap_or("")), a.clone(), a, None),
         "audio_music" => submit("audio.music", format!("Music · {}", a.get("prompt").or(a.get("asset")).or(a.get("path")).and_then(|v| v.as_str()).unwrap_or("")), a.clone(), a, None),
-        "audio_recipes" => Ok(json!(RECIPES.iter().map(|(k, l, d, _)| json!({ "key": k, "label": l, "seconds": d })).collect::<Vec<_>>())),
+        "audio_recipes" => Ok(json!(RECIPES.iter().map(|(k, l, d, _)| json!({ "key": k, "label": l, "seconds": ((*d as f64) * 100.0).round() / 100.0 })).collect::<Vec<_>>())),
         "audio_list" => Ok(serde_json::to_value(list(a.get("kind").and_then(|v| v.as_str()).filter(|v| !v.is_empty()))?)?),
         "audio_get" => Ok(serde_json::to_value(get(st("id")?)?)?),
         "audio_to_forge" => to_forge(st("id")?, st("forge_id")?, a),

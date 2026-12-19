@@ -2,7 +2,7 @@
 
 > Versi: 0.1.0 (rilis) · pengembangan pasca-v0.1.0 di bawah  
 > Status v0.1.0: selesai diimplementasikan & lulus verifikasi build.
-> Diperbarui: 2026-12-18
+> Diperbarui: 2026-12-19 · Daftar tugas lengkap, keputusan, dan log bukti v0.2 ada di Notes: `C:\Notes\notes\4 - Product\5 CAStudio\task.md` dan `plan-v0.2.md`.
 
 ## Implementasi Selesai
 - [x] **T01 - T04**: Scaffolding monorepo (`crates/castudio-core`, `crates/castudio-app`, `frontend`), Tauri v2, Svelte 5 Runes.
@@ -36,12 +36,26 @@ Legenda: **Tes** = unit test/`svelte-check` lolos · **Uji nyata** = dijalankan 
 - [x] **T26 - Pitch Deck dan Proposal & SPK terpisah, ber-brand sendiri** (`bf9b5af`)
   - Brand sendiri (warna, font, logo, kontak, penandatangan; global atau per proyek), master starter (deck 10 slide, proposal, SPK), clone dengan variabel `{{...}}` + penyesuaian AI, pratinjau, ekspor HTML/PDF. Rute `/pitchdeck` dan `/proposal`.
   - Tes: 9 unit test. Uji nyata: PDF dicetak Edge (deck 16:9, proposal/SPK A4 dengan footer dan nomor halaman). **Belum:** alur database/UI dan penyesuaian AI.
-- [x] **T38 - Convert Studio: konversi dan kompres audio, video, gambar** (belum di-commit)
+- [x] **T38 - Convert Studio: konversi dan kompres audio, video, gambar** (`447d45e`)
   - Modul `convert.rs` (ffmpeg), rute `/convert`, menu "Convert Studio". Banyak file sekaligus, progres per file, tombol batal, hasil tidak pernah menimpa file yang ada, file asli tidak diubah.
   - Audio: MP3, M4A, WAV, FLAC, OGG, OPUS, WMA, AIFF. Video: MP4 (H.264/H.265), MKV, WEBM, MOV, AVI, GIF animasi. Gambar: JPG, PNG, WEBP, AVIF, BMP, TIFF, ICO. Suara dari video, satu gambar dari video, GIF ke MP4 juga bisa.
   - Kompres: tab "Kompres" (format tetap, kualitas Tinggi/Seimbang/Kecil), batas ukuran px, FPS, bitrate, sample rate, mono, buang suara, hapus metadata, potong mulai-selesai.
   - Format yang tidak didukung ffmpeg di komputer itu otomatis dinonaktifkan dengan alasannya.
   - Tes: 11 unit test (termasuk konversi nyata ke 24 kombinasi format yang hasilnya dibuka ulang, dan pembatalan tanpa file setengah jadi); clippy bersih; `svelte-check` 0 error. Uji tampilan: halaman dijalankan di browser dengan data tiruan (alur pilih file, tab, opsi, progres, gagal sebagian). **Belum:** dijalankan di aplikasi Tauri (dialog file, seret-lepas, tombol Buka).
+
+## v0.2 "Siap Pakai" — Selesai (19 Des 2026, belum di-push)
+
+- [x] **T40** Antrean terpusat (`queue.rs`, tabel `jobs`, jalur, heartbeat, batal/ulang) + bug job macet Windows — `37cfd1f`
+- [x] **T41** Satu daftar tool + MCP stdio/HTTP, REST, CLI, `castudio-mcp http`, `docs/AGENTS.md`, workflow n8n — `7cb4562`
+- [x] **T42** Asset Library CAForge (`assets.rs`, `/assets`) — `dece4ca`; **T42a** inbox + sync status di repo caforge — `e76f33d`
+- [x] **T43** Dashboard sebagai halaman awal — `fd40fb6`
+- [x] **T44** Convert: slideshow, gambar+audio, waveform, video→gambar; ffmpeg bawaan — `4a033a2`
+- [x] **T45** Shorts siap share (6 platform, deskripsi, ZIP, 16:9/1:1/4:5) — `72e120b`
+- [x] **T46/T47** Gaya pensil dan boneka tangan dibangun e2e dari CAStudio (gaya dibuat sesi CALakon; commit di repo CALakon tertunda) — `0deba87`
+- [x] **T48** E-Book: outline→bab, AI tulis bab, cover, ekspor buku utuh, callout (T35), perbaikan `save_blocks` macet — `2738fd2`
+- [x] **T49/T50** Presentation Studio + PPTX native — `43db9ef`
+- [x] **T51–T53** Audio Studio: audio book, SFX, music — `55b467a`
+- [x] Clippy bersih (Rust 1.100) — `22fb9b0`
 
 ## Pasca-v0.1.0 — Tersisa
 
@@ -56,9 +70,9 @@ Legenda: **Tes** = unit test/`svelte-check` lolos · **Uji nyata** = dijalankan 
 - [ ] **T32** Android: build fathbook dan engine Shorts tidak bisa jalan di APK. Sembunyikan atau beri pesan jelas di UI.
 
 ### P2
-- [ ] **T33** Ekspor PPTX untuk Pitch Deck (saat ini HTML dan PDF).
-- [ ] **T34** Tool `ebook_*` dan `convert_*` di MCP/HTTP lewat `api::call`, seperti Shorts.
+- [x] **T33** Ekspor PPTX → T50.
+- [x] **T34** → T41.
 - [ ] **T35** Editor: pilihan jenis callout (TIP/WARNING/DANGER) selain awalan teks `TIP:`; halaman hak cipta E-Book menampilkan "Seri X ·" dengan pemisah menggantung bila kontak kosong.
-- [ ] **T36** Bersihkan sisa kode: `cmd_generate_pitchdeck` dan `generate_pitchdeck` tidak lagi dipakai UI; tipe `Style` di `frontend/src/lib/shorts.ts` untuk gaya CALakon.
+- [x] **T36** (generator pitchdeck lama dihapus di T49) Bersihkan sisa kode: `cmd_generate_pitchdeck` dan `generate_pitchdeck` tidak lagi dipakai UI; tipe `Style` di `frontend/src/lib/shorts.ts` untuk gaya CALakon.
 - [ ] **T37** `npm audit`: 3 kerentanan (2 rendah, 1 tinggi) di dependensi frontend belum ditangani.
 - [ ] **T39** Convert Studio: ffmpeg belum ikut terpasang bersama aplikasi (pengguna memasang sendiri; UI memberi petunjuk). Fitur Format Factory yang belum ada: gabung/potong banyak klip, putar/crop, watermark, subtitle, target ukuran file, konversi dokumen (PDF/DOCX), dan antrean paralel.

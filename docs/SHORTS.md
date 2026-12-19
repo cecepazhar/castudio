@@ -7,10 +7,10 @@ modul inti (`crates/castudio-core/src/shorts/`) melayani empat pintu:
 |---|---|---|
 | UI `/shorts` | Anda | menu **Shorts Studio** |
 | Panel chat | Anda, lewat AI | chat di kanan halaman Shorts; modelnya ikut Pengaturan AI utama (tombol AI di title bar: preset OpenCode Go + daftar model, mis. `hy4-flash`, `deepseek-v4.1-flash`), atau diganti khusus chat di ⚙ → Chat AI |
-| MCP (stdio) | Claude Code, Hermes | `castudio-mcp` (atau `castudio mcp`) |
+| MCP (stdio) | Claude Code, Hermes, OpenClaw | `castudio-mcp` (atau `castudio mcp`); server ini melayani semua studio, lihat [AGENTS.md](AGENTS.md) |
 | HTTP API lokal | n8n, skrip | `http://127.0.0.1:20130/api/v1/shorts` + Bearer token (⚙ → Koneksi agent) |
 
-Semua pintu memanggil `shorts::api::call(tool, args)`, jadi kemampuannya sama persis.
+Semua pintu memanggil `castudio_core::api::call(tool, args)` (tool Shorts diteruskan ke `shorts::api::call`), jadi kemampuannya sama persis. Langkah panjang (suara, adegan, build, finish, paket publikasi) berjalan di antrean CAStudio (`queue_*`, Dashboard).
 
 ## Alur satu episode
 
@@ -27,7 +27,7 @@ Semua pintu memanggil `shorts::api::call(tool, args)`, jadi kemampuannya sama pe
 
    Baris yang tidak berubah dipakai ulang, dan ada batas karakter per run.
 4. **Hasil:** `shorts_finish` mengerjakan caption (ASS), end card dari brand kit, bed suara, stem, dan VO dengan ducking, lalu meratakan ke -14 LUFS, encode H.264, dan QA (`qa/report.json`, `qa/contact.jpg`). ✋ Anda menyetujui final.
-5. **Publikasi:** `shorts_publish_pack` menulis judul YouTube, caption TikTok/IG/X, hashtag, dan tag, lalu membuat `out/cover.jpg`, `out/publish.json`, dan `out/publish.md`. `shorts_push` mengantrikan ke YouTube, TikTok, Instagram, dan X lewat kanal **n8n_webhook** di Automation & Drip. Flow n8n yang mengunggah; payload membawa `media_urls` (video, cover) dan `extra` (judul, tag, platform).
+5. **Publikasi:** `shorts_publish_pack` menulis judul, deskripsi (YouTube, Facebook), caption, hashtag, dan tag untuk YouTube, TikTok, Instagram, Facebook Reels, Threads, dan X, lalu membuat `out/cover.jpg`, `out/publish.json`, dan `out/publish.md`. `shorts_push` mengantrikan ke YouTube, TikTok, Instagram, dan X lewat kanal **n8n_webhook** di Automation & Drip. Flow n8n yang mengunggah; payload membawa `media_urls` (video, cover) dan `extra` (judul, tag, platform).
 
 Persetujuan (`shorts_approve`) adalah keputusan Anda. Panel chat tidak diberi tool approve dan delete. Lewat MCP, deskripsi tool meminta agent hanya memanggilnya setelah Anda bilang ya.
 
@@ -90,3 +90,15 @@ Gaya mode `engine` dibangun CAStudio sendiri dengan alur yang sama seperti stick
 ```bash
 PATH=$(echo "$PATH" | tr ':' '\n' | grep -v hermes-build-tools | paste -sd:) cargo build -p castudio-app -p castudio-core --bins
 ```
+
+## Siap share (v0.2)
+
+- `shorts_share_text`: teks siap tempel per platform (judul, deskripsi/caption + hashtag, tag).
+- `shorts_share_zip`: `out/<id>-share.zip` berisi video, versi lain, cover, `publish.md`, dan `share/<platform>.txt`.
+- `shorts_reformat`: versi 16:9, 1:1, atau 4:5 dari video jadi (latar blur), untuk YouTube/Facebook/feed.
+- Di tab Publikasi: tombol Salin per kolom, Bagikan (share sheet sistem, atau salin + buka folder), ZIP, dan 16:9/1:1/4:5.
+
+## Windows
+
+Di Windows, `castudio-mcp.exe` ada di folder instalasi CAStudio. Kit CALakon ada di `%LOCALAPPDATA%\calakon`
+(python, node, browsers). ffmpeg dicari berurutan: setting, ffmpeg bawaan aplikasi, PATH, lalu kit.

@@ -30,3 +30,9 @@ PRD minta: **WP, Ghost, Astro, Telegram, X/Twitter** → **Astro ❌**, **X/Twit
 2. P1: FR-06 marketing generator; FR-18 i18n (elemen wajib PRD v1).
 3. P1: Adapter Astro (static deploy) + X/Twitter API v2 thread — 2/5 target omni-channel.
 4. P2: Bundle `.castudio` terpadu + media render nyata (FR-13/14).
+
+## Pembaruan v0.2 (19 Des 2026)
+
+Kebutuhan v0.2 ada di Notes `prd.md` §19 (FR-22 Shorts, FR-23 Audio, FR-24 Convert, FR-25 Dashboard/antrean,
+FR-26 Asset Library, FR-15 diperbarui). Status per FR dan bukti ada di Notes `task.md` §1a. Gap lama di atas
+(Marketing FR-06, Social Hub FR-11, Clipper FR-12, i18n FR-18) **masih terbuka** dan menjadi backlog.

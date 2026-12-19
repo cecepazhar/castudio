@@ -146,7 +146,7 @@
         <div><div class="lbl">Gambarkan suaranya (bahasa Inggris paling akurat)</div><input class="inp" bind:value={sfxPrompt} placeholder="soft rain on a window, close" /></div>
       {/if}
       <div class="flex gap-2 items-end">
-        <div><div class="lbl">Durasi (detik, opsional)</div><input class="inp w-28" type="number" min="0.05" max="30" step="0.1" bind:value={sfxSeconds} /></div>
+        <div><div class="lbl">Durasi (detik, opsional)</div><input class="inp" style="width: 7rem" type="number" min="0.05" max="30" step="0.1" bind:value={sfxSeconds} /></div>
         <button class="btn-primary" disabled={running || (sfxEngine === "elevenlabs" && !sfxPrompt.trim())} onclick={makeSfx}>▶ Buat</button>
       </div>
     </div>
@@ -167,7 +167,7 @@
         <div class="text-amber-300 text-[11px]">Syarat ElevenLabs Music (dicatat di CAAssets/licenses): penggunaan individu, streaming boleh di paket Creator, tidak boleh dijadikan pustaka musik/dijual ulang.</div>
       {/if}
       <div class="flex gap-2 items-end">
-        <div><div class="lbl">Panjang (detik)</div><input class="inp w-28" type="number" min="5" max="900" step="5" bind:value={musicSeconds} /></div>
+        <div><div class="lbl">Panjang (detik)</div><input class="inp" style="width: 7rem" type="number" min="5" max="900" step="5" bind:value={musicSeconds} /></div>
         <button class="btn-primary" disabled={running || (musicEngine === "loop" ? !loopAsset && !loopPath : !musicPrompt.trim())} onclick={makeMusic}>▶ Buat</button>
       </div>
     </div>

@@ -102,15 +102,15 @@
   {/if}
 
   <div class="flex flex-wrap gap-2 items-center">
-    <input class="inp w-64" placeholder="Cari: kucing, rain, rumah…" bind:value={q} onkeydown={(e) => e.key === "Enter" && search()} />
-    <select class="inp" bind:value={media} onchange={() => { kind = ""; search(); }}>
+    <input class="inp" style="width: 16rem" placeholder="Cari: kucing, rain, rumah…" bind:value={q} onkeydown={(e) => e.key === "Enter" && search()} />
+    <select class="inp" style="width: 11rem" bind:value={media} onchange={() => { kind = ""; search(); }}>
       <option value="">Semua media</option><option value="visual">Gambar</option><option value="audio">Suara</option>
     </select>
-    <select class="inp" bind:value={kind} onchange={() => search()}>
+    <select class="inp" style="width: 11rem" bind:value={kind} onchange={() => search()}>
       <option value="">Semua jenis</option>
       {#each media ? KINDS[media] : [...KINDS.visual, ...KINDS.audio] as k}<option value={k}>{k}</option>{/each}
     </select>
-    <select class="inp" bind:value={usedBy} onchange={() => search()}>
+    <select class="inp" style="width: 11rem" bind:value={usedBy} onchange={() => search()}>
       <option value="">Semua proyek</option>{#each PROJECTS as p}<option value={p}>{p}</option>{/each}
     </select>
     <label class="flex items-center gap-1"><input type="checkbox" bind:checked={readyOnly} onchange={() => search()} /> hanya yang punya file</label>
